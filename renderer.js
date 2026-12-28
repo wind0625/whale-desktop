@@ -48,6 +48,7 @@
     sbLeadSlot: $('sbLeadSlot'),
     sbWorkerList: $('sbWorkerList'),
     btnBoard: $('btnBoard'),
+    btnBoardPin: $('btnBoardPin'),
     btnBoardScale: $('btnBoardScale'),
     btnBoardRefresh: $('btnBoardRefresh'),
     btnBoardClose: $('btnBoardClose'),
@@ -412,6 +413,49 @@
     if (els.whaleImg.getAttribute('src') !== next) {
       els.whaleImg.setAttribute('src', next);
     }
+  }
+
+  let boardTimer = null;
+  let boardHovering = false;
+  let boardPinned = false;
+  try {
+    boardPinned = localStorage.getItem('whale_board_pinned') === '1';
+  } catch {}
+  let manualBubbleTimer = null;
+  const BOARD_AUTO_HIDE_MS = 8000;
+  const MANUAL_BUBBLE_AUTO_HIDE_MS = 10000;
+
+  function syncBoardPinUi() {
+    if (!els.btnBoardPin) return;
+    els.btnBoardPin.classList.toggle('active', boardPinned);
+    els.btnBoardPin.title = boardPinned
+      ? '已固定工作台（点击取消固定，移开鼠标后自动收起）'
+      : '固定工作台（未固定时移开鼠标 8 秒后自动收起）';
+  }
+
+  function armBoardAutoHide(ms = BOARD_AUTO_HIDE_MS) {
+    clearTimeout(boardTimer);
+    boardTimer = null;
+    if (!boardOpen || boardPinned || boardHovering || drag) return;
+    if (els.sbCustomizeOverlay && !els.sbCustomizeOverlay.classList.contains('hidden')) return;
+    boardTimer = setTimeout(() => {
+      boardTimer = null;
+      if (boardOpen && !boardPinned && !boardHovering && !drag) {
+        setBoardOpen(false);
+      }
+    }, ms);
+  }
+
+  function armManualBubbleAutoHide(ms = MANUAL_BUBBLE_AUTO_HIDE_MS) {
+    clearTimeout(manualBubbleTimer);
+    manualBubbleTimer = null;
+    if (!bubbleOpen || noticeMode || noticeHovering) return;
+    manualBubbleTimer = setTimeout(() => {
+      manualBubbleTimer = null;
+      if (bubbleOpen && !noticeMode && !noticeHovering) {
+        setBubbleOpen(false);
+      }
+    }, ms);
   }
 
   let noticeTimer = null;
@@ -1683,7 +1727,10 @@
       els.signBoard.setAttribute('aria-hidden', 'false');
       playSfx(els.sfxBubbleOpen, 0.6);
       refreshBoard();
+      armBoardAutoHide();
     } else {
+      clearTimeout(boardTimer);
+      boardTimer = null;
       els.stage.classList.remove('board-mode');
       els.signBoard.setAttribute('aria-hidden', 'true');
       playSfx(els.sfxBubbleFlip, 0.55);
@@ -2132,12 +2179,15 @@
   function setBubbleOpen(open) {
     clearTimeout(noticeTimer);
     noticeTimer = null;
+    clearTimeout(manualBubbleTimer);
+    manualBubbleTimer = null;
     bubbleOpen = Boolean(open);
     els.bubblePop.classList.toggle('open', bubbleOpen);
     els.bubblePop.setAttribute('aria-hidden', bubbleOpen ? 'false' : 'true');
     if (bubbleOpen) {
       clearNoticeMode();
       refreshUsage();
+      armManualBubbleAutoHide();
     } else {
       setTimeout(() => {
         if (!bubbleOpen) {
@@ -2161,6 +2211,7 @@
     els.bubbleCard.classList.toggle('is-flipped', flipped);
     playSfx(els.sfxBubbleFlip, 0.6);
     refreshUsage();
+    armManualBubbleAutoHide();
   }
 
   /* ---------------------------------------------------------------- */
@@ -2590,6 +2641,43 @@
       } catch {}
     }
     els.sbCustomizeOverlay.classList.remove('hidden');
+  }
+
+  syncBoardPinUi();
+  if (els.btnBoardPin) {
+    els.btnBoardPin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      boardPinned = !boardPinned;
+      try { localStorage.setItem('whale_board_pinned', boardPinned ? '1' : '0'); } catch {}
+      syncBoardPinUi();
+      playSfx(els.sfxBubbleFlip, 0.45);
+      if (boardPinned) {
+        clearTimeout(boardTimer);
+        boardTimer = null;
+      } else {
+        armBoardAutoHide();
+      }
+    });
+  }
+  if (els.signBoard) {
+    els.signBoard.addEventListener('pointerenter', () => {
+      boardHovering = true;
+      clearTimeout(boardTimer);
+      boardTimer = null;
+    });
+    els.signBoard.addEventListener('pointerleave', () => {
+      boardHovering = false;
+      armBoardAutoHide();
+    });
+  }
+  if (els.bubblePop) {
+    els.bubblePop.addEventListener('pointerenter', () => {
+      clearTimeout(manualBubbleTimer);
+      manualBubbleTimer = null;
+    });
+    els.bubblePop.addEventListener('pointerleave', () => {
+      if (bubbleOpen && !noticeMode) armManualBubbleAutoHide(5000);
+    });
   }
 
   if (els.btnAddWorkspace) {

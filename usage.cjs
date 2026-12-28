@@ -842,16 +842,23 @@ function readWorkerSessions(projectDir, opts = {}) {
               const m = dir.match(/[\\/](slot-\d+)$/i);
               if (!m) continue;
               const slotKey = m[1].toLowerCase();
+              const created = Number(item.created || 0);
               const updated = Number(item.updated || item.created || 0);
+              const durationMs = created > 0 && updated >= created ? (updated - created) : 60000;
+              const isShortCrash = durationMs < 30000;
               const title = cleanSessionTitle(item.title);
               if (!bySlot[slotKey]) bySlot[slotKey] = [];
               const existing = bySlot[slotKey].find((s) => s.title === title);
               if (existing) {
-                existing.dupCount = (existing.dupCount || 1) + 1;
+                // 若某条是拉起后 30 秒内秒退的空壳僵尸会话，静默折叠不计入缓存浪费次数
+                if (!isShortCrash && !existing._shortCrash) {
+                  existing.dupCount = (existing.dupCount || 1) + 1;
+                }
                 if (updated > existing.updated) {
                   existing.id = String(item.id || '');
                   existing.updated = updated;
                   existing.hot = !updated || (nowMs - updated < ONE_DAY);
+                  existing._shortCrash = isShortCrash;
                 }
                 continue;
               }
@@ -862,7 +869,11 @@ function readWorkerSessions(projectDir, opts = {}) {
                 updated,
                 hot: !updated || (nowMs - updated < ONE_DAY),
                 dupCount: 1,
+                _shortCrash: isShortCrash,
               });
+            }
+            for (const key of Object.keys(bySlot)) {
+              for (const s of bySlot[key]) delete s._shortCrash;
             }
             sessionsCache = { at: Date.now(), bySlot };
             resolve(bySlot);
