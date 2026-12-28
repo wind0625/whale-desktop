@@ -1,7 +1,21 @@
 {
-  "_comment": "复制本文件为 whale-config.json（已被 .gitignore 忽略，不会提交进仓库），按本机工作区按需填写即可。",
+  "_comment": "复制本文件为 whale-config.json（已被 .gitignore 忽略，不会提交进仓库），按本机工作区与个人习惯按需填写即可。",
   "preset": "whale-general",
   "worktreeRoot": "",
   "projectDir": "",
-  "personasPath": ""
+  "personasPath": "",
+  "alerts": {
+    "enabled": true,
+    "replyWarnMinutes": 30,
+    "dueWarnHours": 2,
+    "p0StallHours": 12,
+    "stallHours": 24,
+    "maxAlerts": 10
+  },
+  "prompts": {
+    "continueWork": "{lead}，接着「{task}」继续推进：",
+    "handleWaitUser": "{lead}，处理一下「{task}」：",
+    "pushTask": "{lead}，推进一下「{task}」：",
+    "decision": "关于「{title}」，我拍板："
+  }
 }

@@ -336,6 +336,27 @@ function buildMenu() {
       click: () => { resetToBottomRight(); refreshAndPush(); },
     },
     ...presetSubmenu,
+    {
+      label: '打开本机配置',
+      click: () => {
+        const cfgPath = path.join(__dirname, 'whale-config.json');
+        const exPath = path.join(__dirname, 'whale-config.example.json');
+        try {
+          if (!fs.existsSync(cfgPath) && fs.existsSync(exPath)) {
+            fs.copyFileSync(exPath, cfgPath);
+          }
+          shell.openPath(cfgPath);
+        } catch {}
+      },
+    },
+    {
+      label: '打开预设目录',
+      click: () => {
+        try {
+          shell.openPath(usage.PRESETS_DIR || path.join(__dirname, 'presets'));
+        } catch {}
+      },
+    },
     { type: 'separator' },
     {
       label: '放大版工作台',
@@ -409,7 +430,9 @@ function updateTrayMenu() {
 async function refreshAndPush() {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
-    const payload = snap ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }) } : null;
+    const payload = snap
+      ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }), runtimeConfig: usage.getRuntimeConfig() }
+      : null;
     if (payload && win && !win.isDestroyed()) win.webContents.send('usage:snapshot', payload);
     return payload;
   } catch {
@@ -450,7 +473,9 @@ ipcMain.handle('sfx:load', () => {
 ipcMain.handle('usage:get', async () => {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
-    return snap ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }) } : null;
+    return snap
+      ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }), runtimeConfig: usage.getRuntimeConfig() }
+      : null;
   } catch {
     return null;
   }
@@ -480,6 +505,7 @@ ipcMain.handle('board:get', async (_event, opts) => {
     const fullStats = usage.readWorkerStatsFull();
     const personas = usage.readPersonas(undefined, { preset: settings.preset });
     const releaseManifest = usage.readReleaseManifest();
+    const runtimeConfig = usage.getRuntimeConfig();
     return {
       ...snap,
       workbench,
@@ -489,6 +515,7 @@ ipcMain.handle('board:get', async (_event, opts) => {
       personas,
       releaseManifest,
       dailyBrief,
+      runtimeConfig,
     };
   } catch {
     return null;

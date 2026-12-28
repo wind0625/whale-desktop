@@ -188,22 +188,62 @@
     },
   ];
 
+  const DEFAULT_WORKER_PALETTES = [
+    { bg: '#eef4ff', bar: '#60a5fa', pillBg: '#eff6ff', pillFg: '#1d4ed8', pillBd: '#bfdbfe' },
+    { bg: '#fffbeb', bar: '#fbbf24', pillBg: '#fef3c7', pillFg: '#b45309', pillBd: '#fde68a' },
+    { bg: '#fdf2f8', bar: '#f472b6', pillBg: '#fce7f3', pillFg: '#be185d', pillBd: '#fbcfe8' },
+    { bg: '#f5f3ff', bar: '#a78bfa', pillBg: '#ede9fe', pillFg: '#6d28d9', pillBd: '#ddd6fe' },
+    { bg: '#ecfeff', bar: '#22d3ee', pillBg: '#cffafe', pillFg: '#0e7490', pillBd: '#a5f3fc' },
+    { bg: '#fff7ed', bar: '#fb923c', pillBg: '#ffedd5', pillFg: '#c2410c', pillBd: '#fed7aa' },
+  ];
+  const BASE_WORKERS = WORKERS.map((w) => ({ ...w }));
+  let PROMPT_TEMPLATES = {};
+
   let WORKER_BY_SLOT = new Map(WORKERS.map((w) => [w.slot, w]));
   const lastPickedLine = new Map();
   const verifiedQuoteCache = new Map();
 
-  function applyPersonasData(p) {
-    if (!p || typeof p !== 'object') return;
-    if (p.lead && typeof p.lead === 'object') {
-      LEAD_AGENT = { ...LEAD_AGENT, ...p.lead };
-    }
-    if (Array.isArray(p.workers) && p.workers.length) {
-      for (const pw of p.workers) {
-        const target = WORKERS.find((w) => w.slot === pw.slot);
-        if (target) Object.assign(target, pw);
+  function applyPersonasData(p, runtimeCfg) {
+    if (p && typeof p === 'object') {
+      if (p.lead && typeof p.lead === 'object') {
+        LEAD_AGENT = { ...LEAD_AGENT, ...p.lead };
       }
-      WORKER_BY_SLOT = new Map(WORKERS.map((w) => [w.slot, w]));
+      if (Array.isArray(p.workers) && p.workers.length) {
+        const nextWorkers = p.workers.map((pw, idx) => {
+          const base = BASE_WORKERS.find((w) => w.slot === pw.slot) || DEFAULT_WORKER_PALETTES[idx % DEFAULT_WORKER_PALETTES.length];
+          return {
+            slot: pw.slot || `slot-${idx + 1}`,
+            name: pw.name || `助理 ${idx + 1}`,
+            role: pw.role || '',
+            avatar: pw.avatar || `assets/avatar-slot-${(idx % 6) + 1}.png`,
+            workAvatar: pw.workAvatar || `assets/work-slot-${(idx % 6) + 1}.webp`,
+            persona: pw.persona || '',
+            ...base,
+            ...pw,
+          };
+        });
+        WORKERS.length = 0;
+        for (const nw of nextWorkers) WORKERS.push(nw);
+        WORKER_BY_SLOT = new Map(WORKERS.map((w) => [w.slot, w]));
+      }
+      if (p.prompts && typeof p.prompts === 'object') {
+        PROMPT_TEMPLATES = { ...PROMPT_TEMPLATES, ...p.prompts };
+      }
     }
+    if (runtimeCfg && runtimeCfg.prompts && typeof runtimeCfg.prompts === 'object') {
+      PROMPT_TEMPLATES = { ...PROMPT_TEMPLATES, ...runtimeCfg.prompts };
+    }
+  }
+
+  function fmtPrompt(key, fallback, vars = {}) {
+    let tpl = (PROMPT_TEMPLATES && typeof PROMPT_TEMPLATES[key] === 'string' && PROMPT_TEMPLATES[key].trim())
+      ? PROMPT_TEMPLATES[key]
+      : fallback;
+    const allVars = { lead: LEAD_AGENT.name, ...vars };
+    for (const [k, v] of Object.entries(allVars)) {
+      tpl = tpl.replace(new RegExp('\\{' + k + '\\}', 'g'), String(v == null ? '' : v));
+    }
+    return tpl;
   }
 
   function pickPersonaLine(slot, scene, vars = {}, stableKey = '') {
@@ -654,7 +694,7 @@
 
   function renderBoard(data) {
     if (!data) return;
-    if (data.personas) applyPersonasData(data.personas);
+    if (data.personas || data.runtimeConfig) applyPersonasData(data.personas, data.runtimeConfig);
     lastBoardData = data;
     const wb = data.workbench || { decisions: [], tasks: [] };
     const ws = data.workstation || { occupied: [] };
@@ -842,7 +882,7 @@
           badge.textContent = '点我续接';
           rowItem.addEventListener('click', (e) => {
             e.stopPropagation();
-            copyWithFlash(`${LEAD_AGENT.name}，接着「${text}」继续改：`, badge, '点我续接');
+            copyWithFlash(fmtPrompt('continueWork', '{lead}，接着「{task}」继续推进：', { task: text }), badge, '点我续接');
           });
           rowItem.appendChild(txt);
           rowItem.appendChild(badge);
@@ -1068,7 +1108,7 @@
           row.appendChild(h);
         }
         row.addEventListener('click', () => {
-          copyWithFlash(`关于「${d.title}」，我拍板：`, age, d.ageText || '点我复制');
+          copyWithFlash(fmtPrompt('decision', '关于「{title}」，我拍板：', { title: d.title || '' }), age, d.ageText || '点我复制');
         });
         els.sbDecList.appendChild(row);
       }
@@ -1112,8 +1152,8 @@
         row.appendChild(meta);
         row.addEventListener('click', () => {
           const cmd = task.kind === 'wait_user'
-            ? `${LEAD_AGENT.name}，处理一下「${task.title}」：`
-            : `${LEAD_AGENT.name}，推进一下「${task.title}」：`;
+            ? fmtPrompt('handleWaitUser', '{lead}，处理一下「{task}」：', { task: task.title || '' })
+            : fmtPrompt('pushTask', '{lead}，推进一下「{task}」：', { task: task.title || '' });
           copyWithFlash(cmd, age, task.ageText || '');
         });
         els.sbTaskList.appendChild(row);
@@ -1694,7 +1734,7 @@
 
   function applySnapshot(snap) {
     if (!snap) return;
-    if (snap.personas) applyPersonasData(snap.personas);
+    if (snap.personas || snap.runtimeConfig) applyPersonasData(snap.personas, snap.runtimeConfig);
     lastSnapshot = snap;
 
     const u = snap.usage;

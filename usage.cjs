@@ -40,6 +40,37 @@ const DEFAULT_RELEASE_PATH = path.join(RESOLVED_ROOT, '_release-manifest.json');
 const DEFAULT_PROJECT_DIR = RESOLVED_PROJECT;
 const DEFAULT_PERSONAS_PATH = path.join(__dirname, 'personas.json');
 const DEFAULT_TIMEOUT_MS = 15000;
+const DEFAULT_ALERT_RULES = {
+  enabled: true,
+  replyWarnMinutes: 30,
+  dueWarnHours: 2,
+  p0StallHours: 12,
+  stallHours: 24,
+  maxAlerts: 10,
+};
+
+function getRuntimeConfig(configPath) {
+  const cfg = readLocalConfig(configPath);
+  const alertsRaw = cfg.alerts && typeof cfg.alerts === 'object' ? cfg.alerts : {};
+  const alerts = {
+    enabled: alertsRaw.enabled !== false,
+    replyWarnMinutes: Number.isFinite(Number(alertsRaw.replyWarnMinutes)) ? Math.max(1, Number(alertsRaw.replyWarnMinutes)) : DEFAULT_ALERT_RULES.replyWarnMinutes,
+    dueWarnHours: Number.isFinite(Number(alertsRaw.dueWarnHours)) ? Math.max(0.5, Number(alertsRaw.dueWarnHours)) : DEFAULT_ALERT_RULES.dueWarnHours,
+    p0StallHours: Number.isFinite(Number(alertsRaw.p0StallHours)) ? Math.max(1, Number(alertsRaw.p0StallHours)) : DEFAULT_ALERT_RULES.p0StallHours,
+    stallHours: Number.isFinite(Number(alertsRaw.stallHours)) ? Math.max(1, Number(alertsRaw.stallHours)) : DEFAULT_ALERT_RULES.stallHours,
+    maxAlerts: Number.isFinite(Number(alertsRaw.maxAlerts)) ? Math.max(1, Math.min(30, Number(alertsRaw.maxAlerts))) : DEFAULT_ALERT_RULES.maxAlerts,
+  };
+  const prompts = cfg.prompts && typeof cfg.prompts === 'object' ? cfg.prompts : {};
+  return { alerts, prompts };
+}
+
+function renderTemplate(tpl, vars = {}) {
+  let out = String(tpl || '');
+  for (const [k, v] of Object.entries(vars)) {
+    out = out.replace(new RegExp('\\{' + k + '\\}', 'g'), String(v == null ? '' : v));
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ */
 /* 基础工具                                                            */
@@ -935,13 +966,19 @@ function fmtDurationZh(ms) {
  * 3. P0/P1 或标有 blocks 下游阻塞的未完成任务，超过 12h/24h 未推进
  */
 function readRiskAlerts(projectDir, opts = {}) {
+  const runtimeCfg = opts.runtimeConfig || getRuntimeConfig(opts.configPath);
+  const rules = { ...DEFAULT_ALERT_RULES, ...(runtimeCfg.alerts || {}), ...(opts.alerts || {}) };
+  if (rules.enabled === false) return [];
+
   const root = projectDir || opts.projectDir || process.env.WHALE_PROJECT_DIR || DEFAULT_PROJECT_DIR;
   const nowMs = opts.now instanceof Date ? opts.now.getTime() : (Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now());
   if (!opts.force && opts.now == null && opts.nowMs == null && riskCache.dir === root && nowMs - riskCache.at < 30000) {
     return riskCache.items;
   }
 
-  const leadName = opts.leadName || (readPersonas(undefined, { preset: opts.preset })?.lead?.name) || '鲸鲸';
+  const personas = readPersonas(undefined, { preset: opts.preset });
+  const leadName = opts.leadName || (personas && personas.lead && personas.lead.name) || '鲸鲸';
+  const promptTpl = { ...(personas && personas.prompts ? personas.prompts : {}), ...(runtimeCfg.prompts || {}) };
   const alerts = [];
   const dir = path.join(root, 'docs', '任务卡');
   try {
@@ -981,11 +1018,12 @@ function readRiskAlerts(projectDir, opts = {}) {
       const dueMs = parseFlexDateTime(fm.due || fm.deadline);
       const updatedMs = parseFlexDateTime(fm.updated) || mtimeMs;
 
-      if (replyDueMs !== null && replyDueMs - nowMs <= 30 * 60 * 1000) {
+      if (replyDueMs !== null && replyDueMs - nowMs <= rules.replyWarnMinutes * 60 * 1000) {
         const overdue = nowMs > replyDueMs;
         const reason = overdue
           ? `待回复已超时 ${fmtDurationZh(nowMs - replyDueMs)}`
           : `距承诺回复还剩 ${fmtDurationZh(replyDueMs - nowMs)}`;
+        const impact = blocks || '可能影响用户/业务方对响应速度的体感';
         alerts.push({
           id: `reply:${file}`,
           file,
@@ -994,19 +1032,23 @@ function readRiskAlerts(projectDir, opts = {}) {
           severity: 'urgent',
           priority: priority || 'P1',
           reason,
-          impact: blocks || '可能影响用户/业务方对响应速度的体感',
+          impact,
           owner,
           score: overdue ? 10000 + Math.round((nowMs - replyDueMs) / 60000) : 8000,
-          copyPrompt: `${leadName}，这条回复快超时了——「${title}」（${reason}）。请立刻帮我出一版 20 秒可直接复制发送的安抚/进展答复草稿，并同步更新任务卡时间！`,
+          copyPrompt: renderTemplate(
+            promptTpl.replySla || '{lead}，这条回复快超时了——「{title}」（{reason}）。请立刻帮我出一版 20 秒可直接复制发送的安抚/进展答复草稿，并同步更新任务卡时间！',
+            { lead: leadName, title, reason, impact },
+          ),
         });
         continue;
       }
 
-      if (dueMs !== null && dueMs - nowMs <= 2 * 3600 * 1000) {
+      if (dueMs !== null && dueMs - nowMs <= rules.dueWarnHours * 3600 * 1000) {
         const overdue = nowMs > dueMs;
         const reason = overdue
           ? `已超截止时间 ${fmtDurationZh(nowMs - dueMs)}`
           : `距截止时间还剩 ${fmtDurationZh(dueMs - nowMs)}`;
+        const impact = blocks || '可能耽误评审或上下游排期';
         alerts.push({
           id: `due:${file}`,
           file,
@@ -1015,19 +1057,23 @@ function readRiskAlerts(projectDir, opts = {}) {
           severity: 'urgent',
           priority: priority || 'P1',
           reason,
-          impact: blocks || '可能耽误评审或上下游排期',
+          impact,
           owner,
           score: overdue ? 9000 + Math.round((nowMs - dueMs) / 60000) : 7000,
-          copyPrompt: `${leadName}，「${title}」${reason}（影响：${blocks || '下游排期'}）。请帮我快速梳理当前卡点，给我一个 30 秒可拍板的推进方案或同步口径！`,
+          copyPrompt: renderTemplate(
+            promptTpl.dueSla || '{lead}，「{title}」{reason}（影响：{impact}）。请帮我快速梳理当前卡点，给我一个 30 秒可拍板的推进方案或同步口径！',
+            { lead: leadName, title, reason, impact },
+          ),
         });
         continue;
       }
 
       const isImportant = priority === 'P0' || priority === 'P1' || Boolean(blocks);
       const stallMs = updatedMs ? (nowMs - updatedMs) : 0;
-      const thresholdMs = priority === 'P0' ? 12 * 3600 * 1000 : 24 * 3600 * 1000;
+      const thresholdMs = (priority === 'P0' ? rules.p0StallHours : rules.stallHours) * 3600 * 1000;
       if (isImportant && stallMs >= thresholdMs) {
         const reason = `已搁置 ${fmtDurationZh(stallMs)} 未推进`;
+        const impact = blocks || '高优事项搁置过久，容易在评审前临时赶工';
         alerts.push({
           id: `stall:${file}`,
           file,
@@ -1036,17 +1082,20 @@ function readRiskAlerts(projectDir, opts = {}) {
           severity: priority === 'P0' ? 'urgent' : 'warn',
           priority: priority || 'P1',
           reason,
-          impact: blocks || '高优事项搁置过久，容易在评审前临时赶工',
+          impact,
           owner,
           score: (priority === 'P0' ? 6000 : 4000) + Math.round(stallMs / 3600000),
-          copyPrompt: `${leadName}，「${title}」${reason}（影响：${blocks || '高优事项积压'}）。请检查现在卡在哪一步，能自动推进的直接派助理继续，需要我补信息的一次打包列出来！`,
+          copyPrompt: renderTemplate(
+            promptTpl.stalled || '{lead}，「{title}」{reason}（影响：{impact}）。请检查现在卡在哪一步，能自动推进的直接派助理继续，需要我补信息的一次打包列出来！',
+            { lead: leadName, title, reason, impact },
+          ),
         });
       }
     }
   } catch {}
 
   alerts.sort((a, b) => b.score - a.score);
-  const out = alerts.slice(0, 10);
+  const out = alerts.slice(0, rules.maxAlerts);
   if (opts.now == null && opts.nowMs == null) {
     riskCache = { at: nowMs, dir: root, items: out };
   }
@@ -1088,7 +1137,9 @@ module.exports = {
   DEFAULT_RELEASE_PATH,
   DEFAULT_PROJECT_DIR,
   DEFAULT_PERSONAS_PATH,
+  DEFAULT_ALERT_RULES,
   readLocalConfig,
+  getRuntimeConfig,
   listPresets,
   resolvePersonasPath,
   stripBom,

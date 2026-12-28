@@ -498,6 +498,17 @@ test('风控巡检: 识别待回复超时、截止临近与高优搁置，忽略
     assert.equal(alerts[0].kind, 'reply_sla');
     assert.equal(alerts[1].kind, 'stalled');
     assert.ok(alerts[0].copyPrompt.includes('鲸鲸'));
+
+    const disabled = usage.readRiskAlerts(dir, { now, force: true, alerts: { enabled: false } });
+    assert.equal(disabled.length, 0);
+
+    const customTpl = usage.readRiskAlerts(dir, {
+      now,
+      force: true,
+      leadName: '小助手',
+      runtimeConfig: { prompts: { replySla: '【自定义】{lead}处理{title}' } },
+    });
+    assert.equal(customTpl[0].copyPrompt, '【自定义】小助手处理客户群答复');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

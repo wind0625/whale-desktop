@@ -29,11 +29,11 @@
 
 ---
 
-## 演进路线（规划中）
+## 配套文档与技能分发
 
-- **更开放的自定义接口**：角色数量/素材热扩展、多数据源适配器、自定义提醒阈值与快捷口令模板。
-- **配套技能分发**：整合高质量 Q 版角色工作动图制作 Skill（如 `chibi-working-gif`）与多 Agent 协作包模板，降低上手门槛。
-- **面向人的回执协议**：沉淀标准化的“人话回执”格式，缩小 AI 输出与人类决策理解之间的信息差。
+- **自由定制指南**：见 [docs/customization-guide.md](docs/customization-guide.md)（右键即可一键打开本机配置与预设目录，支持自定义助理人数、风控阈值与快捷口令模板）。
+- **面向人的 AI 回执规范**：见 [docs/human-receipt-protocol.md](docs/human-receipt-protocol.md)（可直接复制给任意 Agent，让汇报按“结论先行 + 影响 + 30 秒决策包”输出）。
+- **高质量 Q 版工作动图技能**：随仓内置 [skills/chibi-working-gif/SKILL.md](skills/chibi-working-gif/SKILL.md)（含提示词模板与透明去白边合成脚本）。
 
 ---
 
