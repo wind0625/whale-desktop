@@ -924,15 +924,15 @@
         const firstDay = allDays[0].slice(5).replace('-', '/');
         const lastDay = allDays[allDays.length - 1].slice(5).replace('-', '/');
         els.sbBalanceLabel.textContent = firstDay === lastDay
-          ? `交付分布（${firstDay}）`
-          : `累计交付（${firstDay}–${lastDay}）`;
+          ? `交付(${firstDay})`
+          : `累计交付(${firstDay}–${lastDay})`;
       } else {
         els.sbBalanceLabel.textContent = '累计交付';
       }
     }
     els.sbBalanceTotal.textContent = grandTotal > 0
-      ? `共 ${grandTotal} 项${todayCount > 0 ? ` · 今日 ${todayCount}` : ''} · 派活 ${delegateRate}%`
-      : '0 项';
+      ? `${grandTotal}项${todayCount > 0 ? ` · 今日${todayCount}` : ''} · 派活${delegateRate}%`
+      : '0项';
     els.sbBalanceBar.textContent = '';
     if (grandTotal > 0) {
       if (leadDone > 0) {
