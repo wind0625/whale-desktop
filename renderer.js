@@ -1141,7 +1141,10 @@
           item.title = '点击直接复制续接口令发给主控（' + sess.id + '）';
           const titleEl = document.createElement('span');
           titleEl.className = 'w-sess-title';
-          titleEl.textContent = sess.title;
+          titleEl.textContent = sess.title + (sess.dupCount > 1 ? ` (×${sess.dupCount})` : '');
+          if (sess.dupCount > 1) {
+            item.title = `同一标题曾重开 ${sess.dupCount} 次会话；点我复制最新会话 ID（${sess.id}）续接，可复用缓存省成本`;
+          }
           const tagEl = document.createElement('span');
           tagEl.className = 'w-sess-tag ' + (sess.hot ? 'hot' : 'cold');
           tagEl.textContent = sess.hot ? '热' : '冷';

@@ -843,13 +843,25 @@ function readWorkerSessions(projectDir, opts = {}) {
               if (!m) continue;
               const slotKey = m[1].toLowerCase();
               const updated = Number(item.updated || item.created || 0);
+              const title = cleanSessionTitle(item.title);
               if (!bySlot[slotKey]) bySlot[slotKey] = [];
+              const existing = bySlot[slotKey].find((s) => s.title === title);
+              if (existing) {
+                existing.dupCount = (existing.dupCount || 1) + 1;
+                if (updated > existing.updated) {
+                  existing.id = String(item.id || '');
+                  existing.updated = updated;
+                  existing.hot = !updated || (nowMs - updated < ONE_DAY);
+                }
+                continue;
+              }
               if (bySlot[slotKey].length >= 20) continue; // 保留最多 20 条，由前端简洁/完整开关控制展示
               bySlot[slotKey].push({
                 id: String(item.id || ''),
-                title: cleanSessionTitle(item.title),
+                title,
                 updated,
                 hot: !updated || (nowMs - updated < ONE_DAY),
+                dupCount: 1,
               });
             }
             sessionsCache = { at: Date.now(), bySlot };
