@@ -1894,13 +1894,25 @@
   /* 拖拽移动                                                          */
   /* ---------------------------------------------------------------- */
 
-  els.whale.addEventListener('pointerdown', (e) => {
+  function startWindowDrag(e, captureEl, source) {
     if (e.button !== 0) return;
-    if (e.target.closest('#btnBoard')) return;
     unlockAudio();
-    drag = { sx: e.clientX, sy: e.clientY, pointerId: e.pointerId, moved: false };
-    try { els.whale.setPointerCapture(e.pointerId); } catch {}
+    drag = { sx: e.clientX, sy: e.clientY, pointerId: e.pointerId, moved: false, source, captureEl };
+    try { captureEl.setPointerCapture(e.pointerId); } catch {}
+    if (source === 'board' && els.signBoard) els.signBoard.classList.add('is-dragging');
     api.dragStart();
+  }
+
+  els.whale.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#btnBoard')) return;
+    startWindowDrag(e, els.whale, 'whale');
+  });
+
+  els.signBoard.addEventListener('pointerdown', (e) => {
+    if (!boardOpen || e.button !== 0) return;
+    if (!e.target.closest('.sb-head, .sb-foot')) return;
+    if (e.target.closest('button, a, input, select, textarea, [role="tab"], [role="button"]')) return;
+    startWindowDrag(e, els.signBoard, 'board');
   });
 
   window.addEventListener('pointermove', (e) => {
@@ -1916,8 +1928,14 @@
     if (!drag || (e && e.pointerId !== drag.pointerId)) return;
     const d = drag;
     drag = null;
+    try {
+      if (d.captureEl && typeof d.captureEl.hasPointerCapture === 'function' && d.captureEl.hasPointerCapture(d.pointerId)) {
+        d.captureEl.releasePointerCapture(d.pointerId);
+      }
+    } catch {}
+    if (els.signBoard) els.signBoard.classList.remove('is-dragging');
     if (d.moved) suppressClickUntil = Date.now() + 260;
-    api.dragEnd({ moved: Boolean(d.moved) });
+    api.dragEnd({ moved: Boolean(d.moved), source: d.source });
   }
 
   window.addEventListener('pointerup', endDrag);

@@ -87,7 +87,17 @@ function computeWhaleCenter(bounds, side, winW = 560, winH = 760, edgeMargin = 6
   };
 }
 
-function computeFreeDropBounds(bounds, currentSide, workArea, winW = 560, winH = 760, edgeMargin = 6) {
+function computeFreeDropBounds(bounds, currentSide, workArea, winW = 560, winH = 760, edgeMargin = 6, opts = {}) {
+  if (opts && opts.allowSideFlip === false) {
+    return {
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: winW,
+      height: winH,
+      side: currentSide,
+      sideChanged: false,
+    };
+  }
   const center = computeWhaleCenter(bounds, currentSide, winW, winH, edgeMargin);
   const nextSide = center.x < workArea.x + workArea.width / 2 ? 'left' : 'right';
   const shift = winW - 2 * edgeMargin - WHALE_SIZE;

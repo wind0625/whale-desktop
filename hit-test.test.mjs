@@ -329,6 +329,25 @@ test('computeFreeDropBounds: 同侧拖动不改变 x，sideChanged 为 false', (
   );
 });
 
+test('computeFreeDropBounds: allowSideFlip 为 false 时跨中线也不切 side、不偏移 x/y', () => {
+  const wa = { x: 0, y: 0, width: 1920, height: 1040 };
+  // 右半屏拖过中线到左半屏：保持 right，不 +392
+  assert.deepEqual(
+    hitTest.computeFreeDropBounds({ x: 400, y: 220, width: 560, height: 760 }, 'right', wa, 560, 760, 6, { allowSideFlip: false }),
+    { x: 400, y: 220, width: 560, height: 760, side: 'right', sideChanged: false },
+  );
+  // 左半屏拖过中线到右半屏：保持 left，不 -392
+  assert.deepEqual(
+    hitTest.computeFreeDropBounds({ x: 900, y: 120, width: 560, height: 760 }, 'left', wa, 560, 760, 6, { allowSideFlip: false }),
+    { x: 900, y: 120, width: 560, height: 760, side: 'left', sideChanged: false },
+  );
+  // 显式 allowSideFlip: true 仍按原逻辑切换
+  assert.deepEqual(
+    hitTest.computeFreeDropBounds({ x: 400, y: 220, width: 560, height: 760 }, 'right', wa, 560, 760, 6, { allowSideFlip: true }),
+    { x: 792, y: 220, width: 560, height: 760, side: 'left', sideChanged: true },
+  );
+});
+
 /* ------------------------------------------------------------------ */
 /* isCursorOverInteractive：负 bounds.y / 半出屏                       */
 /* ------------------------------------------------------------------ */

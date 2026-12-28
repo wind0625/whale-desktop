@@ -519,7 +519,8 @@ ipcMain.handle('drag:end', (_event, opts) => {
     const b = win.getBounds();
     const center = hitTest.computeWhaleCenter(b, settings.side, WIN_W, WIN_H, EDGE_MARGIN);
     const wa = screen.getDisplayNearestPoint({ x: Math.round(center.x), y: Math.round(center.y) }).workArea;
-    const drop = hitTest.computeFreeDropBounds(b, settings.side, wa, WIN_W, WIN_H, EDGE_MARGIN);
+    const allowSideFlip = !boardOpen && !(opts && opts.source === 'board');
+    const drop = hitTest.computeFreeDropBounds(b, settings.side, wa, WIN_W, WIN_H, EDGE_MARGIN, { allowSideFlip });
     if (drop.sideChanged) {
       settings.side = drop.side;
       win.setBounds({ x: drop.x, y: drop.y, width: drop.width, height: drop.height });

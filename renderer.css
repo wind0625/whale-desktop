@@ -266,6 +266,13 @@ body {
   padding: 9px 12px 8px;
   background: #f3f7ff;
   border-bottom: 1.5px solid #dce6fa;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sign-board-wrap.is-dragging .sb-head,
+.sign-board-wrap.is-dragging .sb-foot {
+  cursor: grabbing;
 }
 
 .sb-tabs {
@@ -1335,6 +1342,8 @@ body {
   font-weight: 700;
   color: #4b6199;
   font-variant-numeric: tabular-nums;
+  cursor: grab;
+  touch-action: none;
 }
 
 /* ------------------------------------------------------------------ */
