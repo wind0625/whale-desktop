@@ -1,0 +1,7 @@
+{
+  "_comment": "复制本文件为 whale-config.json（已被 .gitignore 忽略，不会提交进仓库），按本机工作区按需填写即可。",
+  "preset": "whale-general",
+  "worktreeRoot": "",
+  "projectDir": "",
+  "personasPath": ""
+}

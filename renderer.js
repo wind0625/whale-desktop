@@ -29,12 +29,19 @@
     btnSessionMode: $('btnSessionMode'),
     bfDoneCard: $('bfDoneCard'),
     bfDone: $('bfDone'),
+    bfDoneSub: $('bfDoneSub'),
     bfAheadCard: $('bfAheadCard'),
     bfAhead: $('bfAhead'),
     bfAheadSub: $('bfAheadSub'),
     bfCost: $('bfCost'),
     bfDay: $('bfDay'),
     bfRoleList: $('bfRoleList'),
+    bfHistSec: $('bfHistSec'),
+    bfHistToggle: $('bfHistToggle'),
+    bfHistBadge: $('bfHistBadge'),
+    bfHistWrap: $('bfHistWrap'),
+    bfHistList: $('bfHistList'),
+    bfHistAllBtn: $('bfHistAllBtn'),
     sbDecDot: $('sbDecDot'),
     sbBalanceTotal: $('sbBalanceTotal'),
     sbBalanceBar: $('sbBalanceBar'),
@@ -54,9 +61,15 @@
     bubbleCard: $('bubbleCard'),
     frontQuota: $('frontQuota'),
     frontNotice: $('frontNotice'),
+    noticeHead: $('noticeHead'),
+    noticeAvatars: $('noticeAvatars'),
     noticeTag: $('noticeTag'),
     noticeText: $('noticeText'),
     noticeSub: $('noticeSub'),
+    noticeActions: $('noticeActions'),
+    btnNoticeCopy: $('btnNoticeCopy'),
+    btnNoticeBoard: $('btnNoticeBoard'),
+    btnNoticeClose: $('btnNoticeClose'),
     whale: $('whaleWrap'),
     petParticles: $('petParticles'),
     q5h: $('q5h'),
@@ -77,19 +90,19 @@
   const RANDOM_MIN_MS = 180000;
   const RANDOM_MAX_MS = 360000;
 
-  /* 主控「星星」（猫耳小老大）与 6 位小助手（会优先从 personas.json 热加载完整人设与语料库） */
+  /* 主控「鲸鲸」（调度管家）与 6 位小助手（会优先从当前预设或 personas.json 热加载完整人设与语料库） */
   let LEAD_AGENT = {
     slot: 'lead',
-    name: '星星',
-    role: '✦ 小老大',
-    avatar: 'assets/avatar-lead.png',
-    workAvatar: 'assets/work-lead.webp',
-    persona: '我是星星，这群小助手的猫耳小老大 ✦ 专职分活、把关验收和拍板发版，绝不偷偷把活儿全自己扛！',
-    bg: '#f5f3ff',
-    bar: '#8b5cf6',
-    pillBg: '#ede9fe',
-    pillFg: '#6d28d9',
-    pillBd: '#c4b5fd',
+    name: '鲸鲸',
+    role: '✦ 调度管家',
+    avatar: 'presets/whale-general/avatar-lead.png',
+    workAvatar: 'presets/whale-general/work-lead.webp',
+    persona: '我是鲸鲸，你的多 Agent 策划调度管家 ✦ 专职把想法拆清、派给对口助理、盯紧进度与搁置风险、发现可自动化的重复流程，关键拍板备齐「30 秒决策包」交给你定！',
+    bg: '#eff6ff',
+    bar: '#3b82f6',
+    pillBg: '#dbeafe',
+    pillFg: '#1d4ed8',
+    pillBd: '#93c5fd',
     lines: {},
   };
 
@@ -98,10 +111,10 @@
     {
       slot: 'slot-1',
       name: '糯糯',
-      role: '后端·数据',
+      role: '需求·拆解',
       avatar: 'assets/avatar-slot-1.png',
       workAvatar: 'assets/work-slot-1.webp',
-      persona: '认真严谨的小管家，专管 D1 数据库、云同步、接口性能和机器人桥接，最讨厌慢查询和 500 报错。',
+      persona: '逻辑严谨的需求分析官，专管需求背景梳理、痛点拆解、业务流程图、异常边界与验收口径。',
       bg: '#eef4ff',
       bar: '#60a5fa',
       pillBg: '#eff6ff',
@@ -111,10 +124,10 @@
     {
       slot: 'slot-2',
       name: '芙芙',
-      role: '集市·积分',
+      role: '用户·反馈',
       avatar: 'assets/avatar-slot-2.png',
       workAvatar: 'assets/work-slot-2.webp',
-      persona: '精打细算的小掌柜，专管集市交易、货架、订单流程和积分经济，反应快又会算账。',
+      persona: '高情商又细心的用户洞察官，专管用户反馈归类、高频槽点提炼、得体回复话术与公告文案。',
       bg: '#fffbeb',
       bar: '#fbbf24',
       pillBg: '#fef3c7',
@@ -124,10 +137,10 @@
     {
       slot: 'slot-3',
       name: '柔柔',
-      role: '蛋仓·家园',
+      role: '方案·策划',
       avatar: 'assets/avatar-slot-3.png',
       workAvatar: 'assets/work-slot-3.webp',
-      persona: '温柔细心的养蛋能手，专管蛋仓标注、家园配窝和精灵收集核心逻辑。',
+      persona: '温柔周全的方案主笔，专管 PRD 撰写、功能/活动策划案、规则设计与评审 PPT 大纲。',
       bg: '#fdf2f8',
       bar: '#f472b6',
       pillBg: '#fce7f3',
@@ -137,10 +150,10 @@
     {
       slot: 'slot-4',
       name: '月月',
-      role: '视觉·交互',
+      role: '交互·体验',
       avatar: 'assets/avatar-slot-4.png',
       workAvatar: 'assets/work-slot-4.webp',
-      persona: '爱美挑剔的细节控，专管页面视觉排版、图鉴、日历、动效和多屏适配，容不得半像素错位。',
+      persona: '爱美的体验细节控，专管页面信息架构、交互流程、界面文案、低保真原型草图与体验走查。',
       bg: '#f5f3ff',
       bar: '#a78bfa',
       pillBg: '#ede9fe',
@@ -150,10 +163,10 @@
     {
       slot: 'slot-5',
       name: '妙妙',
-      role: '体验·提速',
+      role: 'AI·工作流',
       avatar: 'assets/avatar-slot-5.png',
       workAvatar: 'assets/work-slot-5.webp',
-      persona: '鬼点子多的小发明家，专管首屏瘦身、缓存提速、小鲸鱼悬浮窗和顺手的自动化工具。',
+      persona: '鬼点子多的提效发明家，专管团队 AI 工作流建设、Prompt/Skill 模板、知识库沉淀与自动化工具。',
       bg: '#ecfeff',
       bar: '#22d3ee',
       pillBg: '#cffafe',
@@ -163,10 +176,10 @@
     {
       slot: 'slot-6',
       name: '奈奈',
-      role: '测试·质检',
+      role: '复盘·质检',
       avatar: 'assets/avatar-slot-6.png',
       workAvatar: 'assets/work-slot-6.webp',
-      persona: '元气满满的质检小队长，专管测试补齐、疑难排查、死代码清理与全仓巡检。',
+      persona: '元气满满的挑刺质检员，专管竞品拆解、数据复盘、给方案找漏洞、上线前验收和历史知识归档。',
       bg: '#fff7ed',
       bar: '#fb923c',
       pillBg: '#ffedd5',
@@ -231,8 +244,49 @@
 
   function slotLabel(slot) {
     const key = String(slot || '').trim();
-    const w = WORKER_BY_SLOT.get(key);
-    return w ? w.name : (key || '小助手');
+    if (!key) return '小助手';
+    if (key === 'lead' || key === LEAD_AGENT.name) return LEAD_AGENT.name;
+    const direct = WORKER_BY_SLOT.get(key);
+    if (direct) return direct.name;
+    const parts = key.split(/[,，、/\s]+/).map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      const names = [];
+      const seen = new Set();
+      for (const p of parts) {
+        const nm = p === 'lead' || p === LEAD_AGENT.name
+          ? LEAD_AGENT.name
+          : (WORKER_BY_SLOT.get(p)?.name || p);
+        if (!seen.has(nm)) {
+          seen.add(nm);
+          names.push(nm);
+        }
+      }
+      if (names.length <= 3) return names.join('、');
+      return `${names[0]}、${names[1]}等 ${names.length} 位`;
+    }
+    return key;
+  }
+
+  /** 根据 slot 编号或中文角色名（支持多个如「芙芙、月月」）解析对应的角色对象数组 */
+  function resolveAgents(input) {
+    if (!input) return [];
+    const list = Array.isArray(input) ? input : [input];
+    const found = [];
+    const seen = new Set();
+    const allAgents = [LEAD_AGENT, ...WORKERS];
+    for (const raw of list) {
+      const s = String(raw || '').trim();
+      if (!s) continue;
+      for (const ag of allAgents) {
+        if (s === ag.slot || s.includes(ag.name) || s.includes(ag.slot)) {
+          if (!seen.has(ag.slot)) {
+            seen.add(ag.slot);
+            found.push(ag);
+          }
+        }
+      }
+    }
+    return found.slice(0, 3);
   }
 
   const IDLE_QUOTES = [
@@ -271,6 +325,7 @@
   let boardOpen = false;
   let boardTab = 'workers';
   let relTeamExpanded = false;
+  let bfHistExpanded = false;
   let boardRefreshing = false;
   let latestReleaseCopyCmd = '';
   let latestReleaseBtnLabel = '复制发版口令';
@@ -290,6 +345,10 @@
   let eventBootstrapped = false;
   let lastQuoteIdx = -1;
   let lastPetIdx = -1;
+  let lastNoticeCopyText = '';
+  let noticeCopyTimer = null;
+  const RISK_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
+  const riskAlertCooldown = new Map();
 
   let noticeTimer = null;
   let noticeHovering = false;
@@ -473,16 +532,29 @@
         });
       }
     } else if (bubbleOpen) {
-      const hitEl = els.bubblePop && (els.bubblePop.querySelector('.bubble-front .bubble-hit') || els.bubbleCard);
+      const isAdaptive = Boolean(els.bubblePop && els.bubblePop.classList.contains('adaptive-mode'));
+      const hitEl = isAdaptive
+        ? els.bubbleCard
+        : (els.bubblePop && (els.bubblePop.querySelector('.bubble-front .bubble-hit') || els.bubbleCard));
       const r = hitEl && hitEl.getBoundingClientRect();
       if (r && r.width > 0 && r.height > 0) {
-        regions.push({
-          kind: 'ellipse',
-          cx: Math.round(r.left + r.width / 2),
-          cy: Math.round(r.top + r.height / 2),
-          rx: Math.round(r.width / 2 + 2),
-          ry: Math.round(r.height / 2 + 2),
-        });
+        if (isAdaptive) {
+          regions.push({
+            kind: 'rect',
+            x: Math.round(r.left - 2),
+            y: Math.round(r.top - 2),
+            w: Math.round(r.width + 4),
+            h: Math.round(r.height + 4),
+          });
+        } else {
+          regions.push({
+            kind: 'ellipse',
+            cx: Math.round(r.left + r.width / 2),
+            cy: Math.round(r.top + r.height / 2),
+            rx: Math.round(r.width / 2 + 2),
+            ry: Math.round(r.height / 2 + 2),
+          });
+        }
       }
     }
     return regions;
@@ -518,12 +590,16 @@
 
   function applySettings(next) {
     if (!next) return;
+    const prevPreset = settings.preset;
     settings = { ...settings, ...next };
     const isLeft = settings.side === 'left';
     const isLarge = settings.boardScale === 'large';
     els.stage.classList.toggle('side-left', isLeft);
     els.stage.classList.toggle('side-right', !isLeft);
     els.stage.classList.toggle('size-large', isLarge);
+    if (prevPreset && next.preset && prevPreset !== next.preset && boardOpen) {
+      refreshBoard(true);
+    }
     if (els.btnBoardScale) {
       els.btnBoardScale.textContent = isLarge ? '标准' : '放大';
       els.btnBoardScale.classList.toggle('active', isLarge);
@@ -757,7 +833,7 @@
           const text = typeof it === 'string' ? it : (it.text || '');
           const rowItem = document.createElement('div');
           rowItem.className = 'lead-copy-item';
-          rowItem.title = '点击直接复制续接口令发给星星';
+          rowItem.title = `点击直接复制续接口令发给${LEAD_AGENT.name}`;
           const txt = document.createElement('span');
           txt.className = 'lead-copy-txt';
           txt.textContent = text;
@@ -766,7 +842,7 @@
           badge.textContent = '点我续接';
           rowItem.addEventListener('click', (e) => {
             e.stopPropagation();
-            copyWithFlash(`星星，接着「${text}」继续改：`, badge, '点我续接');
+            copyWithFlash(`${LEAD_AGENT.name}，接着「${text}」继续改：`, badge, '点我续接');
           });
           rowItem.appendChild(txt);
           rowItem.appendChild(badge);
@@ -928,20 +1004,48 @@
       els.sbWorkerList.appendChild(card);
     }
 
-    // 2. 渲染「待办」标签页（去编号、明晰阶段与推进归属、支持一点即复制）
+    // 2. 渲染「待办」标签页（主动搁置/超时风控预警 + 待拍板 + 活跃任务卡，支持一点即复制）
     const decs = Array.isArray(wb.decisions) ? wb.decisions : [];
-    els.sbDecBadge.textContent = String(decs.length);
-    els.sbDecBadge.className = 'sb-badge ' + (decs.length ? 'warn' : 'ok');
-    els.sbDecDot.textContent = String(decs.length);
-    els.sbDecDot.classList.toggle('hidden', decs.length === 0);
+    const riskAlerts = Array.isArray(data.riskAlerts) ? data.riskAlerts : [];
+    const urgentTotal = decs.length + riskAlerts.length;
+    els.sbDecBadge.textContent = String(urgentTotal);
+    els.sbDecBadge.className = 'sb-badge ' + (urgentTotal ? 'warn' : 'ok');
+    els.sbDecDot.textContent = String(urgentTotal);
+    els.sbDecDot.classList.toggle('hidden', urgentTotal === 0);
 
     els.sbDecList.textContent = '';
-    if (!decs.length) {
+    if (!decs.length && !riskAlerts.length) {
       const e = document.createElement('div');
       e.className = 'sb-empty';
-      e.textContent = '目前没有要拍板的事，安心摸鱼~';
+      e.textContent = '目前没有要拍板或超时搁置的事，安心推进~';
       els.sbDecList.appendChild(e);
     } else {
+      for (const al of riskAlerts) {
+        const row = document.createElement('div');
+        row.className = 'sb-row decision clickable';
+        row.title = `点击复制催办/快响口令发给${LEAD_AGENT.name}`;
+        const hd = document.createElement('div');
+        hd.className = 'sb-dec-hd';
+        const t = document.createElement('div');
+        t.className = 'sb-dec-title';
+        t.textContent = `⚠ ${al.title}（${al.reason}）`;
+        const age = document.createElement('span');
+        age.className = 'sb-age';
+        age.textContent = al.severity === 'urgent' ? '紧急' : '搁置';
+        hd.appendChild(t);
+        hd.appendChild(age);
+        row.appendChild(hd);
+        if (al.impact) {
+          const h = document.createElement('div');
+          h.className = 'sb-dec-hint';
+          h.textContent = '影响：' + al.impact + ' · 点我复制处理口令';
+          row.appendChild(h);
+        }
+        row.addEventListener('click', () => {
+          copyWithFlash(al.copyPrompt || `${LEAD_AGENT.name}，帮我处理「${al.title}」的搁置风险：`, age, al.severity === 'urgent' ? '紧急' : '搁置');
+        });
+        els.sbDecList.appendChild(row);
+      }
       for (const d of decs) {
         const row = document.createElement('div');
         row.className = 'sb-row decision clickable';
@@ -982,7 +1086,7 @@
       for (const task of tasks.slice(0, 10)) {
         const row = document.createElement('div');
         row.className = 'sb-row sb-task-card clickable';
-        row.title = '点击复制推进口令发给星星';
+        row.title = `点击复制推进口令发给${LEAD_AGENT.name}`;
         const top = document.createElement('div');
         top.className = 'sb-task-top';
         const titleEl = document.createElement('span');
@@ -1008,8 +1112,8 @@
         row.appendChild(meta);
         row.addEventListener('click', () => {
           const cmd = task.kind === 'wait_user'
-            ? `星星，处理一下「${task.title}」：`
-            : `星星，推进一下「${task.title}」：`;
+            ? `${LEAD_AGENT.name}，处理一下「${task.title}」：`
+            : `${LEAD_AGENT.name}，推进一下「${task.title}」：`;
           copyWithFlash(cmd, age, task.ageText || '');
         });
         els.sbTaskList.appendChild(row);
@@ -1033,16 +1137,16 @@
 
     if (!mustList.length) {
       latestReleaseBtnLabel = '暂无发版项';
-      latestReleaseCopyCmd = '星星，目前发版单还没有待发项，帮我核对一下测试站状态~';
+      latestReleaseCopyCmd = `${LEAD_AGENT.name}，目前发版单还没有待发项，帮我核对一下当前进度与待评审事项~`;
     } else if (allReady) {
       latestReleaseBtnLabel = '复制全量发版';
-      latestReleaseCopyCmd = `星星，发版单全部 ${mustList.length} 项我都确认没问题了，把当前测试站全量发到正式站吧！`;
+      latestReleaseCopyCmd = `${LEAD_AGENT.name}，发版单全部 ${mustList.length} 项我都确认没问题了，可以推进正式评审/发布了！`;
     } else if (doneMustCount > 0) {
       latestReleaseBtnLabel = `复制已选 (${doneMustCount}/${mustList.length})`;
-      latestReleaseCopyCmd = `星星，发版单我先确认了这 ${doneMustCount} 项可以发正式：【${checkedTitles.join('、')}】；以下 ${remainMust} 项先不要带上：【${uncheckedTitles.join('、')}】，请只挑已确认的改动发正式！`;
+      latestReleaseCopyCmd = `${LEAD_AGENT.name}，发版单我先确认了这 ${doneMustCount} 项可以通过：【${checkedTitles.join('、')}】；以下 ${remainMust} 项先暂缓：【${uncheckedTitles.join('、')}】，请按已确认范围推进！`;
     } else {
       latestReleaseBtnLabel = '先勾选确认项';
-      latestReleaseCopyCmd = '星星，发版单我还没勾选完，先别发正式，我想先看：';
+      latestReleaseCopyCmd = `${LEAD_AGENT.name}，发版单我还没勾选完，先暂缓，我想先看：`;
     }
     if (els.btnCopyRelease && !els.btnCopyRelease.classList.contains('sb-copy-tip')) {
       els.btnCopyRelease.textContent = latestReleaseBtnLabel;
@@ -1136,10 +1240,46 @@
       els.relTeamList.appendChild(row);
     }
 
-    // 3. 渲染「战报」标签页（按角色分块，与发版单数量口径完全对齐）
-    els.bfDone.textContent = grandTotal + ' 项';
+    // 3. 渲染「战报」标签页（严格按今日日期汇总，确保顶部「今日交付」与下方各角色今日条数 100% 一致）
+    const todayKey = dailyBrief.day || new Date().toLocaleDateString('sv-SE');
+    els.bfDay.textContent = todayKey;
+
+    els.bfRoleList.textContent = '';
+    const roleBlocks = [];
+    const pickTodayItems = (entry) => {
+      if (!entry) return [];
+      const arr = Array.isArray(entry.items) ? entry.items : [];
+      return arr
+        .filter((it) => it && typeof it === 'object' && it.day === todayKey)
+        .map((it) => String(it.text || '').trim())
+        .filter(Boolean);
+    };
+
+    const leadTodayItems = pickTodayItems(leadStats);
+    if (leadTodayItems.length) {
+      roleBlocks.push({ agent: LEAD_AGENT, isLead: true, items: leadTodayItems });
+    }
+    const workerBlocks = [];
+    const idleNames = [];
+    for (const w of WORKERS) {
+      const items = pickTodayItems(workerStats[w.slot]);
+      if (items.length) {
+        workerBlocks.push({ agent: w, isLead: false, items });
+      } else {
+        idleNames.push(w.name);
+      }
+    }
+    workerBlocks.sort((a, b) => b.items.length - a.items.length);
+    roleBlocks.push(...workerBlocks);
+
+    const todayTotal = roleBlocks.reduce((sum, blk) => sum + blk.items.length, 0);
+    els.bfDone.textContent = todayTotal + ' 项';
+    if (els.bfDoneSub) {
+      els.bfDoneSub.textContent = grandTotal > todayTotal ? `累计 ${grandTotal} 项` : '';
+    }
     if (els.bfDoneCard) {
-      els.bfDoneCard.title = `小助手交付 ${delegatedDone} 项 + 星星亲手 ${leadDone} 项（派活率 ${delegateRate}%）`;
+      els.bfDoneCard.classList.toggle('clickable', grandTotal > todayTotal);
+      els.bfDoneCard.title = `今日（${todayKey}）交付 ${todayTotal} 项 · 累计共 ${grandTotal} 项（点击查看历史交付与档案）`;
     }
     if (manifestTotal > 0) {
       els.bfAhead.textContent = manifestTotal + ' 项功能';
@@ -1158,39 +1298,6 @@
     }
     const t = data.today;
     els.bfCost.textContent = t ? ('$' + Number(t.costUsd || 0).toFixed(2)) : '$--';
-    const todayKey = dailyBrief.day || new Date().toLocaleDateString('sv-SE');
-    els.bfDay.textContent = todayKey;
-
-    els.bfRoleList.textContent = '';
-    const roleBlocks = [];
-    const pickItems = (entry) => {
-      if (!entry) return [];
-      const arr = Array.isArray(entry.items) ? entry.items : [];
-      const todayOnes = arr
-        .filter((it) => !it.day || it.day === todayKey)
-        .map((it) => (typeof it === 'string' ? it : String(it.text || '').trim()))
-        .filter(Boolean);
-      if (todayOnes.length) return todayOnes;
-      if (entry.lastTask) return [String(entry.lastTask)];
-      return [];
-    };
-
-    const leadTodayItems = pickItems(leadStats);
-    if (leadTodayItems.length) {
-      roleBlocks.push({ agent: LEAD_AGENT, isLead: true, items: leadTodayItems });
-    }
-    const workerBlocks = [];
-    const idleNames = [];
-    for (const w of WORKERS) {
-      const items = pickItems(workerStats[w.slot]);
-      if (items.length) {
-        workerBlocks.push({ agent: w, isLead: false, items });
-      } else {
-        idleNames.push(w.name);
-      }
-    }
-    workerBlocks.sort((a, b) => b.items.length - a.items.length);
-    roleBlocks.push(...workerBlocks);
 
     if (roleBlocks.length) {
       for (const blk of roleBlocks) {
@@ -1247,31 +1354,82 @@
         : '全员 7 人今天都有战果，干得漂亮~';
       els.bfRoleList.appendChild(note);
     } else {
-      // 兜底：尚无角色账本时，展示清洗后的今日提交（去掉 SHA 和英文前缀）
-      const commits = Array.isArray(dailyBrief.commits) ? dailyBrief.commits : [];
-      if (!commits.length) {
-        const e = document.createElement('div');
-        e.className = 'sb-empty';
-        e.textContent = '今天还没有新的交付记录~';
-        els.bfRoleList.appendChild(e);
-      } else {
-        const card = document.createElement('div');
-        card.className = 'bf-role-card';
-        const ul = document.createElement('ul');
-        ul.className = 'bf-role-items';
-        for (const c of commits.slice(0, 10)) {
-          const li = document.createElement('li');
-          li.className = 'bf-role-item';
-          const dot = document.createElement('span');
-          dot.className = 'bf-role-dot';
-          const sp = document.createElement('span');
-          sp.textContent = String(c.msg || '').replace(/^[a-z]+(?:\([^)]*\))?:\s*/i, '');
-          li.appendChild(dot);
-          li.appendChild(sp);
-          ul.appendChild(li);
+      const e = document.createElement('div');
+      e.className = 'sb-empty';
+      e.textContent = '今天还没有新的角色交付记录，可展开下方查看历史交付与档案~';
+      els.bfRoleList.appendChild(e);
+    }
+
+    // 3b. 历史交付摘要（按日聚合，仅展示简短汇总 + 「查看详情 ↗」链接）
+    if (els.bfHistList && els.bfHistBadge && els.bfHistWrap) {
+      const histByDay = new Map();
+      const collectPast = (name, entry) => {
+        if (!entry || !Array.isArray(entry.items)) return;
+        for (const it of entry.items) {
+          if (!it || typeof it !== 'object' || !it.day || it.day === todayKey) continue;
+          const day = String(it.day);
+          if (!histByDay.has(day)) histByDay.set(day, { total: 0, byRole: new Map() });
+          const rec = histByDay.get(day);
+          rec.total += 1;
+          rec.byRole.set(name, (rec.byRole.get(name) || 0) + 1);
         }
-        card.appendChild(ul);
-        els.bfRoleList.appendChild(card);
+      };
+      collectPast(LEAD_AGENT.name, leadStats);
+      for (const w of WORKERS) collectPast(w.name, workerStats[w.slot]);
+
+      const pastDays = [...histByDay.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+      els.bfHistBadge.textContent = (pastDays.length ? `近 ${pastDays.length} 天` : '档案库') + (bfHistExpanded ? ' ▾' : ' ▸');
+      els.bfHistWrap.classList.toggle('hidden', !bfHistExpanded);
+      els.bfHistList.textContent = '';
+
+      if (pastDays.length) {
+        for (const [day, rec] of pastDays.slice(0, 7)) {
+          const row = document.createElement('div');
+          row.className = 'bf-hist-row';
+
+          const top = document.createElement('div');
+          top.className = 'bf-hist-top';
+          const left = document.createElement('span');
+          left.className = 'bf-hist-left';
+          const dEl = document.createElement('span');
+          dEl.className = 'bf-hist-day';
+          dEl.textContent = day;
+          const cEl = document.createElement('span');
+          cEl.className = 'bf-hist-cnt';
+          cEl.textContent = `共 ${rec.total} 项`;
+          left.appendChild(dEl);
+          left.appendChild(cEl);
+
+          const link = document.createElement('button');
+          link.type = 'button';
+          link.className = 'bf-hist-link';
+          link.textContent = '查看详情 ↗';
+          link.addEventListener('click', () => {
+            if (window.whale && window.whale.openHistoryDetail) {
+              window.whale.openHistoryDetail(day);
+            }
+          });
+
+          top.appendChild(left);
+          top.appendChild(link);
+          row.appendChild(top);
+
+          const roleParts = [...rec.byRole.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .map(([n, c]) => `${n} ${c}`);
+          const sumEl = document.createElement('div');
+          sumEl.className = 'bf-hist-summary';
+          sumEl.textContent = roleParts.join(' · ');
+          sumEl.title = roleParts.join(' · ');
+          row.appendChild(sumEl);
+
+          els.bfHistList.appendChild(row);
+        }
+      } else {
+        const em = document.createElement('div');
+        em.className = 'sb-empty';
+        em.textContent = '暂无更早的按日交付汇总，可直接点下方翻阅历史档案中心~';
+        els.bfHistList.appendChild(em);
       }
     }
 
@@ -1279,8 +1437,8 @@
     const u = data.usage;
     els.sbQuota.textContent = u
       ? `5h ${fmtPct(u.fiveHour)} · 周 ${fmtPct(u.week)} · 月 ${fmtPct(u.month)}`
-      : 'OpenCode Go --';
-    els.sbBill.textContent = t ? `今日 $${Number(t.costUsd || 0).toFixed(2)}` : '今日 $--';
+      : '本地协作模式';
+    els.sbBill.textContent = t ? `今日 $${Number(t.costUsd || 0).toFixed(2)}` : '零外网依赖';
   }
 
   async function refreshBoard(force = false) {
@@ -1422,24 +1580,25 @@
     const who = slotLabel(ev.slot);
     const title = ev.title || '新任务';
     const result = ev.result || '';
+    const agents = resolveAgents(ev.slot);
 
     if (ev.type === 'blocked') {
       playSfx(els.sfxBubbleOpen, 0.65);
-      showNotice({ tag: who + ' 等你拍板', tagTone: 'blocked', text: title, sub: result || '回对话选一下方案就能继续咯~', durationMs: 15000 });
+      showNotice({ agents, tag: who + ' 等你拍板', tagTone: 'blocked', text: title, sub: result || '回对话选一下方案就能继续咯~', durationMs: 15000 });
       return true;
     }
     if (ev.type === 'done') {
       playSfx(els.sfxOrb, 0.6);
-      showNotice({ tag: who + ' 搞定啦', tagTone: 'done', text: title, sub: result || '已合入测试分支，等你安排下一步~', durationMs: 15000 });
+      showNotice({ agents, tag: who + ' 搞定啦', tagTone: 'done', text: title, sub: result || '已合入测试分支，等你安排下一步~', durationMs: 15000 });
       return true;
     }
     if (ev.type === 'start') {
       playSfx(els.sfxBubbleOpen, 0.6);
-      showNotice({ tag: who + ' 开工啦', tagTone: 'start', text: title, sub: result || '做好了马上叫你哦~', durationMs: 15000 });
+      showNotice({ agents, useWorkAvatar: true, tag: who + ' 开工啦', tagTone: 'start', text: title, sub: result || '做好了马上叫你哦~', durationMs: 15000 });
       return true;
     }
     playSfx(els.sfxBubbleOpen, 0.55);
-    showNotice({ tag: who, tagTone: 'start', text: title, sub: result, durationMs: 15000 });
+    showNotice({ agents, tag: who, tagTone: 'start', text: title, sub: result, durationMs: 15000 });
     return true;
   }
 
@@ -1471,6 +1630,8 @@
           playSfx(els.sfxBubbleOpen, 0.6);
           const stuckLine = pickPersonaLine(slot, 'stuck', { task: curItem.task || '当前任务' });
           showNotice({
+            agents: resolveAgents(slot),
+            useWorkAvatar: true,
             tag: slotLabel(slot) + ' 跑了有点久',
             tagTone: 'blocked',
             text: stuckLine || ((curItem.task || '当前任务') + ' 已超过 15 分钟'),
@@ -1490,13 +1651,16 @@
     if (finished.length > 0) {
       playSfx(els.sfxOrb, 0.6);
       const first = finished[0];
-      const label = finished.length > 1
-        ? finished.map((x) => slotLabel(x.slot)).slice(0, 2).join('、') + ' 等 ' + finished.length + ' 位'
-        : slotLabel(first.slot);
+      const label = finished.length === 1
+        ? slotLabel(first.slot)
+        : finished.length === 2
+          ? finished.map((x) => slotLabel(x.slot)).join('、')
+          : slotLabel(first.slot) + '等' + finished.length + '位';
       const doneLine = finished.length === 1
         ? pickPersonaLine(first.slot, 'done', { task: first.task || '任务' })
         : '';
       showNotice({
+        agents: resolveAgents(finished.map((x) => x.slot)),
         tag: label + ' 搞定啦',
         tagTone: 'done',
         text: doneLine || (first.task ? '「' + first.task + '」搞定咯~' : label + ' 干完活啦~'),
@@ -1508,13 +1672,17 @@
     if (started.length > 0) {
       playSfx(els.sfxBubbleOpen, 0.6);
       const first = started[0];
-      const label = started.length > 1
-        ? started.map((x) => slotLabel(x.slot)).slice(0, 2).join('、') + ' 等 ' + started.length + ' 位'
-        : slotLabel(first.slot);
+      const label = started.length === 1
+        ? slotLabel(first.slot)
+        : started.length === 2
+          ? started.map((x) => slotLabel(x.slot)).join('、')
+          : slotLabel(first.slot) + '等' + started.length + '位';
       const startLine = started.length === 1
         ? pickPersonaLine(first.slot, 'start', { task: first.task || '新任务' })
         : '';
       showNotice({
+        agents: resolveAgents(started.map((x) => x.slot)),
+        useWorkAvatar: true,
         tag: label + ' 开工啦',
         tagTone: 'start',
         text: startLine || (first.task ? '正在做：' + first.task : label + ' 领到新任务啦~'),
@@ -1541,13 +1709,44 @@
       els.billLine.textContent = '今日已用 $ ' + cost + ' (UTC)';
       els.billLine.title = 'UTC ' + (t.day || '') + ' · ' + req + ' 次请求';
     } else {
-      els.billLine.textContent = snap.hasKey ? '今日账单获取失败' : '未读取到 OpenCode 密钥';
+      els.billLine.textContent = snap.hasKey ? '今日账单获取失败' : '本地协作模式 · 已就绪';
     }
 
     const ws = snap.workstation || { activeCount: 0, slotCount: 6, idleCount: 6, occupied: [], ok: false };
     const occupiedMap = renderWorkstation(ws);
     const handledByEvent = handleWorkflowEvent(snap.latestEvent);
     detectWorkstationEvents(ws, occupiedMap, handledByEvent);
+    if (!handledByEvent) handleRiskAlerts(snap.riskAlerts);
+  }
+
+  function handleRiskAlerts(riskAlerts) {
+    if (!Array.isArray(riskAlerts) || !riskAlerts.length) return;
+    if (boardOpen) return;
+    if (Date.now() - lastEventAt < 25000) return;
+    const now = Date.now();
+    for (const al of riskAlerts) {
+      if (!al || !al.id) continue;
+      const lastAt = riskAlertCooldown.get(al.id) || 0;
+      if (now - lastAt < RISK_ALERT_COOLDOWN_MS) continue;
+      riskAlertCooldown.set(al.id, now);
+      const tag = al.kind === 'reply_sla'
+        ? '⚠ 回复快超时'
+        : al.kind === 'due_sla'
+          ? '⚠ 截止预警'
+          : '⚠ 搁置风控提醒';
+      playSfx(els.sfxBubbleOpen, 0.65);
+      showNotice({
+        agents: [LEAD_AGENT],
+        useWorkAvatar: true,
+        tag,
+        tagTone: 'blocked',
+        text: `「${al.title}」${al.reason}`,
+        sub: `${al.impact ? '可能影响：' + al.impact + ' · ' : ''}点击气泡一键复制处理口令发给${LEAD_AGENT.name}！`,
+        copyText: al.copyPrompt || '',
+        durationMs: 18000,
+      });
+      break;
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -1557,9 +1756,35 @@
   function clearNoticeMode() {
     clearTimeout(noticeTimer);
     noticeTimer = null;
+    clearTimeout(noticeCopyTimer);
+    noticeCopyTimer = null;
     noticeMode = false;
+    lastNoticeCopyText = '';
+    els.bubblePop.classList.remove('adaptive-mode');
     els.frontNotice.classList.add('hidden');
+    if (els.noticeActions) els.noticeActions.classList.add('hidden');
     els.frontQuota.classList.remove('hidden');
+    els.bubbleCard.title = '点击翻面查看小助手 / 额度';
+  }
+
+  function copyCurrentNotice() {
+    if (!lastNoticeCopyText) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(lastNoticeCopyText).catch(() => {});
+    }
+    playSfx(els.sfxOrb, 0.45);
+    if (els.btnNoticeCopy) {
+      els.btnNoticeCopy.textContent = '✓ 已复制';
+      els.btnNoticeCopy.classList.add('copied');
+      clearTimeout(noticeCopyTimer);
+      noticeCopyTimer = setTimeout(() => {
+        if (els.btnNoticeCopy) {
+          els.btnNoticeCopy.textContent = '复制内容';
+          els.btnNoticeCopy.classList.remove('copied');
+        }
+      }, 1800);
+    }
+    armNoticeAutoClose(10000);
   }
 
   function armNoticeAutoClose(ms) {
@@ -1572,7 +1797,7 @@
     }, ms);
   }
 
-  function showNotice({ tag = '', tagTone = 'start', text = '', sub = '', durationMs = 15000 }) {
+  function showNotice({ agents = [], useWorkAvatar = false, tag = '', tagTone = 'start', text = '', sub = '', copyText = '', durationMs = 15000 }) {
     if (boardOpen) return;
     clearTimeout(noticeTimer);
     noticeMode = true;
@@ -1581,22 +1806,55 @@
     els.frontQuota.classList.add('hidden');
     els.frontNotice.classList.remove('hidden');
 
+    const agentList = Array.isArray(agents) ? agents.filter(Boolean).slice(0, 3) : [];
+    if (els.noticeAvatars) {
+      els.noticeAvatars.textContent = '';
+      for (const ag of agentList) {
+        const img = document.createElement('img');
+        img.className = 'b-notice-av';
+        img.src = (useWorkAvatar && ag.workAvatar) ? ag.workAvatar : ag.avatar;
+        img.alt = ag.name || '';
+        img.draggable = false;
+        els.noticeAvatars.appendChild(img);
+      }
+    }
+
     if (tag) {
       els.noticeTag.textContent = tag;
       els.noticeTag.classList.toggle('done', tagTone === 'done');
       els.noticeTag.classList.toggle('blocked', tagTone === 'blocked');
+      els.noticeTag.classList.toggle('lead', tagTone === 'lead');
       els.noticeTag.classList.remove('hidden');
     } else {
       els.noticeTag.classList.add('hidden');
+    }
+
+    if (els.noticeHead) {
+      els.noticeHead.classList.toggle('hidden', agentList.length === 0 && !tag);
     }
 
     els.noticeText.textContent = text;
     if (sub) {
       els.noticeSub.textContent = sub;
       els.noticeSub.classList.remove('hidden');
+      els.frontNotice.classList.add('has-sub');
     } else {
       els.noticeSub.classList.add('hidden');
+      els.frontNotice.classList.remove('has-sub');
     }
+
+    // 自适应漫画气泡模式：长回执/工作流播报自动撑开完整展示，短闲聊保持精致小椭圆
+    const isRichReceipt = Boolean(sub) || String(text || '').length > 26 || (tag && (tagTone === 'start' || tagTone === 'done' || tagTone === 'blocked'));
+    els.bubblePop.classList.toggle('adaptive-mode', isRichReceipt);
+    lastNoticeCopyText = copyText || [tag ? `【${tag}】` : '', text, sub].filter(Boolean).join('\n');
+    if (els.noticeActions) {
+      els.noticeActions.classList.toggle('hidden', !isRichReceipt);
+    }
+    if (els.btnNoticeCopy) {
+      els.btnNoticeCopy.textContent = '复制内容';
+      els.btnNoticeCopy.classList.remove('copied');
+    }
+    els.bubbleCard.title = isRichReceipt ? '点击气泡一键复制完整内容' : '点击复制这条消息';
 
     bubbleOpen = true;
     els.bubblePop.classList.add('open');
@@ -1629,9 +1887,8 @@
   function toggleFlip() {
     if (!bubbleOpen) return;
     if (noticeMode) {
-      clearNoticeMode();
-      playSfx(els.sfxBubbleFlip, 0.55);
-      refreshUsage();
+      // 点击新消息气泡不再消掉变额度，改为一键复制内容并延长停留
+      copyCurrentNotice();
       return;
     }
     flipped = !flipped;
@@ -1645,11 +1902,20 @@
   /* ---------------------------------------------------------------- */
 
   function pickRandomQuote() {
-    const pool = IDLE_QUOTES.slice();
-    // 融入人设语料库中星星与 6 位小助手的性格闲聊
+    const pool = IDLE_QUOTES.map((text) => ({ text, agents: [], tag: '', tagTone: 'start', useWorkAvatar: false }));
+    // 融入人设语料库中星星与 6 位小助手的性格闲聊（自动附带对应头像与名牌）
     for (const ag of [LEAD_AGENT, ...WORKERS]) {
       const idleArr = ag && ag.lines && Array.isArray(ag.lines.idle) ? ag.lines.idle : [];
-      for (const ln of idleArr) pool.push(ln);
+      const isLead = ag.slot === 'lead';
+      for (const ln of idleArr) {
+        pool.push({
+          text: ln,
+          agents: [ag],
+          tag: isLead ? `${ag.name} ✦` : ag.name,
+          tagTone: isLead ? 'lead' : 'start',
+          useWorkAvatar: false,
+        });
+      }
     }
     const ws = lastSnapshot && lastSnapshot.workstation;
     const stats = lastBoardData && lastBoardData.workerStats;
@@ -1658,28 +1924,52 @@
       if (occ.length > 0) {
         const busyOne = occ[Math.floor(Math.random() * occ.length)];
         const name = slotLabel(busyOne.slot);
-        pool.push('嘘… ' + name + '正在认真处理「' + (busyOne.task || '新任务') + '」，别打扰她~');
-        pool.push('有 ' + occ.length + ' 位小助手正在奋力干活，我先帮老板监工~');
+        pool.push({
+          text: '嘘… ' + name + '正在认真处理「' + (busyOne.task || '新任务') + '」，别打扰她~',
+          agents: resolveAgents(busyOne.slot),
+          tag: name + ' 干活中',
+          tagTone: 'start',
+          useWorkAvatar: true,
+        });
+        pool.push({
+          text: '有 ' + occ.length + ' 位小助手正在奋力干活，我先帮团长监工~',
+          agents: [LEAD_AGENT],
+          tag: LEAD_AGENT.name + ' ✦',
+          tagTone: 'lead',
+          useWorkAvatar: true,
+        });
       } else {
-        pool.push('6 位小助手排排坐全在摸鱼中~ 老板不给她们找点活吗？');
+        pool.push({ text: '6 位小助手排排坐全在摸鱼中~ 团长不给她们找点活吗？', agents: [LEAD_AGENT], tag: LEAD_AGENT.name + ' ✦', tagTone: 'lead', useWorkAvatar: false });
       }
     }
     if (stats) {
       const slackers = WORKERS.filter((w) => !((stats[w.slot] && stats[w.slot].done) > 0));
       if (slackers.length > 0) {
         const names = slackers.slice(0, 2).map((w) => w.name).join('和');
-        pool.push('偷偷告诉你，' + names + '今天一直在摸鱼，一颗星还没拿到呢~');
+        pool.push({
+          text: '偷偷告诉你，' + names + '今天一直在摸鱼，一颗星还没拿到呢~',
+          agents: slackers.slice(0, 2),
+          tag: names,
+          tagTone: 'blocked',
+          useWorkAvatar: false,
+        });
       }
       const sorted = WORKERS.slice().sort((a, b) => ((stats[b.slot]?.done || 0) - (stats[a.slot]?.done || 0)));
       const topW = sorted[0];
       const topDone = stats[topW.slot]?.done || 0;
       if (topDone >= 2) {
-        pool.push(topW.name + '今天已经拿了 ' + topDone + ' 颗星啦，真勤快呀~');
+        pool.push({
+          text: topW.name + '今天已经拿了 ' + topDone + ' 颗星啦，真勤快呀~',
+          agents: [topW],
+          tag: topW.name + ' ★' + topDone,
+          tagTone: 'done',
+          useWorkAvatar: false,
+        });
       }
     }
     const t = lastSnapshot && lastSnapshot.today;
     if (t && Number.isFinite(Number(t.costUsd))) {
-      pool.push('今天才花了 $' + Number(t.costUsd).toFixed(2) + '，OpenCode Go 额度很充裕哦~');
+      pool.push({ text: '今天才花了 $' + Number(t.costUsd).toFixed(2) + '，OpenCode Go 额度很充裕哦~', agents: [], tag: '', tagTone: 'start', useWorkAvatar: false });
     }
     let idx = Math.floor(Math.random() * pool.length);
     if (idx === lastQuoteIdx && pool.length > 1) idx = (idx + 1) % pool.length;
@@ -1693,7 +1983,8 @@
     randomTimer = setTimeout(() => {
       if (!bubbleOpen && !boardOpen && !drag) {
         playSfx(els.sfxBubbleOpen, 0.45);
-        showNotice({ text: pickRandomQuote(), durationMs: 6000 });
+        const picked = pickRandomQuote();
+        showNotice({ ...picked, durationMs: 6500 });
       }
       scheduleNextRandomEvent();
     }, delay);
@@ -1777,6 +2068,7 @@
       const occupiedMap = renderWorkstation(ws);
       const handledByEvent = handleWorkflowEvent(res.latestEvent);
       detectWorkstationEvents(ws, occupiedMap, handledByEvent);
+      if (!handledByEvent && res.riskAlerts) handleRiskAlerts(res.riskAlerts);
     } catch {}
   }
 
@@ -1797,6 +2089,26 @@
     els.relTeamToggle.addEventListener('click', () => {
       relTeamExpanded = !relTeamExpanded;
       if (lastBoardData) renderBoard(lastBoardData);
+    });
+  }
+  if (els.bfHistToggle) {
+    els.bfHistToggle.addEventListener('click', () => {
+      bfHistExpanded = !bfHistExpanded;
+      if (lastBoardData) renderBoard(lastBoardData);
+    });
+  }
+  if (els.bfDoneCard) {
+    els.bfDoneCard.addEventListener('click', () => {
+      bfHistExpanded = true;
+      if (lastBoardData) renderBoard(lastBoardData);
+      if (els.bfHistSec) els.bfHistSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+  if (els.bfHistAllBtn) {
+    els.bfHistAllBtn.addEventListener('click', () => {
+      if (window.whale && window.whale.openHistoryDetail) {
+        window.whale.openHistoryDetail('all');
+      }
     });
   }
   if (els.btnCopyRelease) {
@@ -1866,8 +2178,34 @@
     if (bubbleOpen && noticeMode) armNoticeAutoClose(4000);
   });
 
+  if (els.btnNoticeCopy) {
+    els.btnNoticeCopy.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyCurrentNotice();
+    });
+  }
+  if (els.btnNoticeBoard) {
+    els.btnNoticeBoard.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setBubbleOpen(false);
+      setBoardOpen(true);
+    });
+  }
+  if (els.btnNoticeClose) {
+    els.btnNoticeClose.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playSfx(els.sfxBubbleFlip, 0.45);
+      setBubbleOpen(false);
+    });
+  }
+
   els.bubbleCard.addEventListener('click', (e) => {
     if (!bubbleOpen) return;
+    if (e.target.closest('#noticeActions')) return;
+    if (noticeMode && (e.target.closest('#frontNotice') || e.target.closest('.bubble-hit'))) {
+      copyCurrentNotice();
+      return;
+    }
     if (!e.target.closest('.bubble-hit')) return;
     toggleFlip();
   });

@@ -443,3 +443,62 @@ test('getSnapshot: 无密钥时不发请求，仍返回工位概况', async () =
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('预设发现与切换: 内置 whale-general 与 star-dev 两套预设均可读取', () => {
+  const presets = usage.listPresets();
+  const ids = presets.map((p) => p.id);
+  assert.ok(ids.includes('whale-general'));
+  assert.ok(ids.includes('star-dev'));
+  assert.equal(presets[0].id, 'whale-general');
+
+  const general = usage.readPersonas(undefined, { preset: 'whale-general' });
+  const star = usage.readPersonas(undefined, { preset: 'star-dev' });
+  assert.equal(general.lead.name, '鲸鲸');
+  assert.equal(star.lead.name, '星星');
+});
+
+test('风控巡检: 识别待回复超时、截止临近与高优搁置，忽略已完成任务', () => {
+  const dir = makeTmpDir();
+  try {
+    const taskDir = path.join(dir, 'docs', '任务卡');
+    fs.mkdirSync(taskDir, { recursive: true });
+    const now = new Date(2026, 11, 28, 15, 0, 0);
+
+    fs.writeFileSync(path.join(taskDir, 'a-reply.md'), [
+      '---',
+      'title: 客户群答复',
+      'state: running',
+      'reply_due: 2026-12-28 14:40',
+      '---',
+      '# 客户群答复',
+    ].join('\n'), 'utf8');
+
+    fs.writeFileSync(path.join(taskDir, 'b-stall.md'), [
+      '---',
+      'title: P0 核心方案',
+      'priority: P0',
+      'state: running',
+      'updated: 2026-12-27 10:00',
+      '---',
+      '# P0 核心方案',
+    ].join('\n'), 'utf8');
+
+    fs.writeFileSync(path.join(taskDir, 'c-done.md'), [
+      '---',
+      'title: 已收尾事项',
+      'priority: P0',
+      'state: done',
+      'reply_due: 2026-12-27 10:00',
+      '---',
+      '# 已收尾事项',
+    ].join('\n'), 'utf8');
+
+    const alerts = usage.readRiskAlerts(dir, { now, force: true, leadName: '鲸鲸' });
+    assert.equal(alerts.length, 2);
+    assert.equal(alerts[0].kind, 'reply_sla');
+    assert.equal(alerts[1].kind, 'stalled');
+    assert.ok(alerts[0].copyPrompt.includes('鲸鲸'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

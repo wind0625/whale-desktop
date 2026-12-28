@@ -1,8 +1,15 @@
 node_modules/
 dist/
 *.log
+*.bak
+.DS_Store
+Thumbs.db
 .env
 .env.*
 auth.json
 settings.json
+whale-config.json
 _wt-state.json
+_whale-events.json
+_worker-stats.json
+_release-manifest.json

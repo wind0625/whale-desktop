@@ -15,11 +15,29 @@ const { execFile } = require('child_process');
 
 const USAGE_URL = 'https://opencode.ai/zen/go/v1/usage';
 const EXPORT_URL = 'https://opencode.ai/console/api/v2/usage/export?range=7d';
-const DEFAULT_STATE_PATH = 'D:\\roco-build\\_wt-state.json';
-const DEFAULT_EVENTS_PATH = 'D:\\roco-build\\_whale-events.json';
-const DEFAULT_STATS_PATH = 'D:\\roco-build\\_worker-stats.json';
-const DEFAULT_RELEASE_PATH = 'D:\\roco-build\\_release-manifest.json';
-const DEFAULT_PROJECT_DIR = 'D:\\roco-build\\lead';
+const PRESETS_DIR = path.join(__dirname, 'presets');
+const DEFAULT_PRESET_ID = 'whale-general';
+
+function readLocalConfig(configPath) {
+  try {
+    const cfgPath = configPath || path.join(__dirname, 'whale-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(stripBom(fs.readFileSync(cfgPath, 'utf8')));
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    }
+  } catch {}
+  return {};
+}
+
+const LOCAL_CFG = readLocalConfig();
+const RESOLVED_ROOT = process.env.WHALE_WORKTREE_ROOT || LOCAL_CFG.worktreeRoot || path.resolve(__dirname, '..', 'workspace');
+const RESOLVED_PROJECT = process.env.WHALE_PROJECT_DIR || LOCAL_CFG.projectDir || path.join(RESOLVED_ROOT, 'lead');
+
+const DEFAULT_STATE_PATH = path.join(RESOLVED_ROOT, '_wt-state.json');
+const DEFAULT_EVENTS_PATH = path.join(RESOLVED_ROOT, '_whale-events.json');
+const DEFAULT_STATS_PATH = path.join(RESOLVED_ROOT, '_worker-stats.json');
+const DEFAULT_RELEASE_PATH = path.join(RESOLVED_ROOT, '_release-manifest.json');
+const DEFAULT_PROJECT_DIR = RESOLVED_PROJECT;
 const DEFAULT_PERSONAS_PATH = path.join(__dirname, 'personas.json');
 const DEFAULT_TIMEOUT_MS = 15000;
 
@@ -670,8 +688,50 @@ function readWorkerStats(statsPath, opts = {}) {
   }
 }
 
-function readPersonas(personasPath) {
-  const file = personasPath || process.env.WHALE_PERSONAS_PATH || DEFAULT_PERSONAS_PATH;
+function listPresets(presetsDir) {
+  const root = presetsDir || PRESETS_DIR;
+  const items = [];
+  try {
+    if (!fs.existsSync(root)) return items;
+    for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue;
+      const file = path.join(root, ent.name, 'personas.json');
+      if (!fs.existsSync(file)) continue;
+      let label = ent.name;
+      try {
+        const parsed = JSON.parse(stripBom(fs.readFileSync(file, 'utf8')));
+        if (parsed && typeof parsed.label === 'string' && parsed.label.trim()) {
+          label = parsed.label.trim();
+        } else if (parsed && parsed.lead && parsed.lead.name) {
+          label = `${parsed.lead.name}${parsed.lead.role ? ' · ' + String(parsed.lead.role).replace(/^✦\s*/, '') : ''}`;
+        }
+      } catch {}
+      items.push({ id: ent.name, label, file });
+    }
+  } catch {}
+  items.sort((a, b) => {
+    if (a.id === DEFAULT_PRESET_ID) return -1;
+    if (b.id === DEFAULT_PRESET_ID) return 1;
+    return a.id.localeCompare(b.id);
+  });
+  return items;
+}
+
+function resolvePersonasPath(personasPath, opts = {}) {
+  if (personasPath) return personasPath;
+  if (process.env.WHALE_PERSONAS_PATH) return process.env.WHALE_PERSONAS_PATH;
+  const cfg = opts.localConfig || readLocalConfig();
+  if (cfg.personasPath) return path.isAbsolute(cfg.personasPath) ? cfg.personasPath : path.resolve(__dirname, cfg.personasPath);
+  const presetId = String(opts.preset || process.env.WHALE_PRESET || cfg.preset || DEFAULT_PRESET_ID).trim();
+  if (presetId && !/[\\/]|\.\./.test(presetId)) {
+    const presetFile = path.join(opts.presetsDir || PRESETS_DIR, presetId, 'personas.json');
+    if (fs.existsSync(presetFile)) return presetFile;
+  }
+  return DEFAULT_PERSONAS_PATH;
+}
+
+function readPersonas(personasPath, opts = {}) {
+  const file = resolvePersonasPath(personasPath, opts);
   try {
     const raw = JSON.parse(stripBom(fs.readFileSync(file, 'utf8')));
     return raw && typeof raw === 'object' ? raw : null;
@@ -828,6 +888,172 @@ function readDailyBrief(projectDir, opts = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 本地零 Token 搁置 / 回复超时风控看门狗（扫描 docs/任务卡/*.md）       */
+/* ------------------------------------------------------------------ */
+
+let riskCache = { at: 0, dir: '', items: [] };
+
+function parseFlexDateTime(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const full = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (full) {
+    const d = new Date(
+      Number(full[1]),
+      Number(full[2]) - 1,
+      Number(full[3]),
+      Number(full[4]),
+      Number(full[5]),
+      Number(full[6] || 0),
+    );
+    return Number.isFinite(d.getTime()) ? d.getTime() : null;
+  }
+  const dayOnly = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dayOnly) {
+    const d = new Date(Number(dayOnly[1]), Number(dayOnly[2]) - 1, Number(dayOnly[3]), 18, 0, 0);
+    return Number.isFinite(d.getTime()) ? d.getTime() : null;
+  }
+  const parsed = Date.parse(s);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function fmtDurationZh(ms) {
+  const mins = Math.max(1, Math.round(Math.abs(ms) / 60000));
+  if (mins < 60) return `${mins} 分钟`;
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  if (hrs < 24) return remM > 0 ? `${hrs} 小时 ${remM} 分` : `${hrs} 小时`;
+  const days = Math.floor(hrs / 24);
+  const remH = hrs % 24;
+  return remH > 0 ? `${days} 天 ${remH} 小时` : `${days} 天`;
+}
+
+/**
+ * 扫描 docs/任务卡/*.md，零模型成本检测 3 类高价值风控提醒：
+ * 1. reply_due 已超时或 30 分钟内到期（答复 SLA）
+ * 2. due 截止时间已超期或 2 小时内到期
+ * 3. P0/P1 或标有 blocks 下游阻塞的未完成任务，超过 12h/24h 未推进
+ */
+function readRiskAlerts(projectDir, opts = {}) {
+  const root = projectDir || opts.projectDir || process.env.WHALE_PROJECT_DIR || DEFAULT_PROJECT_DIR;
+  const nowMs = opts.now instanceof Date ? opts.now.getTime() : (Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now());
+  if (!opts.force && opts.now == null && opts.nowMs == null && riskCache.dir === root && nowMs - riskCache.at < 30000) {
+    return riskCache.items;
+  }
+
+  const leadName = opts.leadName || (readPersonas(undefined, { preset: opts.preset })?.lead?.name) || '鲸鲸';
+  const alerts = [];
+  const dir = path.join(root, 'docs', '任务卡');
+  try {
+    if (!fs.existsSync(dir)) return [];
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f.toLowerCase() !== 'readme.md');
+    for (const file of files.slice(0, 60)) {
+      const fullPath = path.join(dir, file);
+      let raw = '';
+      let mtimeMs = 0;
+      try {
+        raw = stripBom(fs.readFileSync(fullPath, 'utf8'));
+        mtimeMs = fs.statSync(fullPath).mtimeMs;
+      } catch {
+        continue;
+      }
+
+      const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      const fm = {};
+      if (fmMatch) {
+        for (const ln of fmMatch[1].split(/\r?\n/)) {
+          const kv = ln.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+          if (kv) fm[kv[1].toLowerCase()] = kv[2].trim().replace(/^["']|["']$/g, '');
+        }
+      }
+      const rawState = fm.state || fm.status
+        || ((raw.match(/(?:状态|state|status)\*{0,2}\s*[:：]\s*\*{0,2}([^\r\n|]+)/i) || [])[1] || '').trim()
+        || 'running';
+      if (/^(done|closed|cancelled|archived|已完成|已取消|已关闭|已归档)/i.test(rawState)) continue;
+
+      const firstHeading = (raw.match(/^#\s+(.+)$/m) || [])[1] || file.replace(/\.md$/i, '');
+      const title = (fm.title || firstHeading).trim().replace(/^T-\d{8}-\d+\s*[:：\-—]?\s*/i, '').trim().slice(0, 56);
+      const priority = String(fm.priority || '').toUpperCase();
+      const blocks = String(fm.blocks || fm.impact || '').trim();
+      const owner = String(fm.owner || fm.executor || '').trim();
+
+      const replyDueMs = parseFlexDateTime(fm.reply_due || fm.replydue);
+      const dueMs = parseFlexDateTime(fm.due || fm.deadline);
+      const updatedMs = parseFlexDateTime(fm.updated) || mtimeMs;
+
+      if (replyDueMs !== null && replyDueMs - nowMs <= 30 * 60 * 1000) {
+        const overdue = nowMs > replyDueMs;
+        const reason = overdue
+          ? `待回复已超时 ${fmtDurationZh(nowMs - replyDueMs)}`
+          : `距承诺回复还剩 ${fmtDurationZh(replyDueMs - nowMs)}`;
+        alerts.push({
+          id: `reply:${file}`,
+          file,
+          title,
+          kind: 'reply_sla',
+          severity: 'urgent',
+          priority: priority || 'P1',
+          reason,
+          impact: blocks || '可能影响用户/业务方对响应速度的体感',
+          owner,
+          score: overdue ? 10000 + Math.round((nowMs - replyDueMs) / 60000) : 8000,
+          copyPrompt: `${leadName}，这条回复快超时了——「${title}」（${reason}）。请立刻帮我出一版 20 秒可直接复制发送的安抚/进展答复草稿，并同步更新任务卡时间！`,
+        });
+        continue;
+      }
+
+      if (dueMs !== null && dueMs - nowMs <= 2 * 3600 * 1000) {
+        const overdue = nowMs > dueMs;
+        const reason = overdue
+          ? `已超截止时间 ${fmtDurationZh(nowMs - dueMs)}`
+          : `距截止时间还剩 ${fmtDurationZh(dueMs - nowMs)}`;
+        alerts.push({
+          id: `due:${file}`,
+          file,
+          title,
+          kind: 'due_sla',
+          severity: 'urgent',
+          priority: priority || 'P1',
+          reason,
+          impact: blocks || '可能耽误评审或上下游排期',
+          owner,
+          score: overdue ? 9000 + Math.round((nowMs - dueMs) / 60000) : 7000,
+          copyPrompt: `${leadName}，「${title}」${reason}（影响：${blocks || '下游排期'}）。请帮我快速梳理当前卡点，给我一个 30 秒可拍板的推进方案或同步口径！`,
+        });
+        continue;
+      }
+
+      const isImportant = priority === 'P0' || priority === 'P1' || Boolean(blocks);
+      const stallMs = updatedMs ? (nowMs - updatedMs) : 0;
+      const thresholdMs = priority === 'P0' ? 12 * 3600 * 1000 : 24 * 3600 * 1000;
+      if (isImportant && stallMs >= thresholdMs) {
+        const reason = `已搁置 ${fmtDurationZh(stallMs)} 未推进`;
+        alerts.push({
+          id: `stall:${file}`,
+          file,
+          title,
+          kind: 'stalled',
+          severity: priority === 'P0' ? 'urgent' : 'warn',
+          priority: priority || 'P1',
+          reason,
+          impact: blocks || '高优事项搁置过久，容易在评审前临时赶工',
+          owner,
+          score: (priority === 'P0' ? 6000 : 4000) + Math.round(stallMs / 3600000),
+          copyPrompt: `${leadName}，「${title}」${reason}（影响：${blocks || '高优事项积压'}）。请检查现在卡在哪一步，能自动推进的直接派助理继续，需要我补信息的一次打包列出来！`,
+        });
+      }
+    }
+  } catch {}
+
+  alerts.sort((a, b) => b.score - a.score);
+  const out = alerts.slice(0, 10);
+  if (opts.now == null && opts.nowMs == null) {
+    riskCache = { at: nowMs, dir: root, items: out };
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
 /* 聚合快照（供 Electron 主进程 / 自测使用）                             */
 /* ------------------------------------------------------------------ */
 
@@ -839,6 +1065,7 @@ async function getSnapshot(opts = {}) {
   ]);
   const workstation = readWorkstationState(opts.statePath, opts);
   const latestEvent = readLatestEvent(opts.eventsPath, opts);
+  const riskAlerts = readRiskAlerts(opts.projectDir, opts);
   return {
     updatedAt: new Date().toISOString(),
     hasKey: Boolean(key),
@@ -846,18 +1073,24 @@ async function getSnapshot(opts = {}) {
     today,
     workstation,
     latestEvent,
+    riskAlerts,
   };
 }
 
 module.exports = {
   USAGE_URL,
   EXPORT_URL,
+  PRESETS_DIR,
+  DEFAULT_PRESET_ID,
   DEFAULT_STATE_PATH,
   DEFAULT_EVENTS_PATH,
   DEFAULT_STATS_PATH,
   DEFAULT_RELEASE_PATH,
   DEFAULT_PROJECT_DIR,
   DEFAULT_PERSONAS_PATH,
+  readLocalConfig,
+  listPresets,
+  resolvePersonasPath,
   stripBom,
   parseAuthKey,
   getAuthKey,
@@ -879,5 +1112,6 @@ module.exports = {
   readWorkerStatsFull,
   readWorkerSessions,
   readDailyBrief,
+  readRiskAlerts,
   getSnapshot,
 };

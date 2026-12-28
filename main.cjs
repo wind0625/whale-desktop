@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const usage = require('./usage.cjs');
 const hitTest = require('./hit-test.cjs');
+const historyArchive = require('./history.cjs');
 
 const WIN_W = 560;
 const WIN_H = 760;
@@ -17,11 +18,14 @@ let isQuitting = false;
 let boardOpen = false;
 let dragOrigin = null;
 let saveTimer = null;
+let topKeepAliveTimer = null;
+let blurTopTimer = null;
 let lastIgnoreMouse = null;
 let hitRegions = [];
 let hitPollTimer = null;
 
-let settings = { muted: false, pinned: true, side: 'right', boardScale: 'normal', x: null, y: null };
+const DEFAULT_PRESET = (usage.readLocalConfig && usage.readLocalConfig().preset) || usage.DEFAULT_PRESET_ID || 'whale-general';
+let settings = { muted: false, pinned: true, side: 'right', boardScale: 'normal', preset: DEFAULT_PRESET, x: null, y: null };
 
 function curSize() {
   return { w: WIN_W, h: WIN_H };
@@ -46,6 +50,7 @@ function loadSettings() {
   settings.pinned = settings.pinned !== false;
   settings.side = settings.side === 'left' ? 'left' : 'right';
   settings.boardScale = settings.boardScale === 'large' ? 'large' : 'normal';
+  if (typeof settings.preset !== 'string' || !settings.preset.trim()) settings.preset = DEFAULT_PRESET;
   if (!Number.isFinite(settings.x)) settings.x = null;
   if (!Number.isFinite(settings.y)) settings.y = null;
 }
@@ -68,6 +73,7 @@ function publicSettings() {
     pinned: settings.pinned,
     side: settings.side,
     boardScale: settings.boardScale,
+    preset: settings.preset,
   };
 }
 
@@ -79,10 +85,25 @@ function pushSettings() {
 /* 置顶与鼠标穿透统一控制                                             */
 /* ------------------------------------------------------------------ */
 
-function applyAlwaysOnTop(pinned) {
+function applyAlwaysOnTop(pinned, forceRaise = false) {
   if (!win || win.isDestroyed()) return;
-  if (pinned) win.setAlwaysOnTop(true, 'screen-saver');
-  else win.setAlwaysOnTop(false);
+  if (pinned) {
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    if (forceRaise && win.isVisible() && typeof win.moveTop === 'function') {
+      win.moveTop();
+    }
+  } else {
+    win.setAlwaysOnTop(false);
+  }
+}
+
+function startTopKeepAlive() {
+  clearInterval(topKeepAliveTimer);
+  topKeepAliveTimer = setInterval(() => {
+    if (!win || win.isDestroyed() || !settings.pinned || !win.isVisible() || dragOrigin) return;
+    applyAlwaysOnTop(true, true);
+  }, 3000);
 }
 
 function applyIgnoreMouse(ignore) {
@@ -178,7 +199,7 @@ function createWindow() {
     hasShadow: false,
     show: false,
     backgroundColor: '#00000000',
-    title: '小鲸鱼 · OpenCode Go',
+    title: '小鲸鱼工作台 · AI 协作助手',
     icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -190,15 +211,15 @@ function createWindow() {
     },
   });
 
-  applyAlwaysOnTop(settings.pinned);
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  applyAlwaysOnTop(settings.pinned, false);
   win.loadFile(path.join(__dirname, 'renderer.html'));
 
   win.once('ready-to-show', () => {
     if (!win || win.isDestroyed()) return;
     win.webContents.setAudioMuted(Boolean(settings.muted));
     win.show();
-    applyAlwaysOnTop(settings.pinned);
+    applyAlwaysOnTop(settings.pinned, true);
+    startTopKeepAlive();
     updateTrayMenu();
     startHitTestPoller();
   });
@@ -220,12 +241,17 @@ function createWindow() {
     evaluateCursorHit();
   });
   win.on('blur', () => {
-    if (settings.pinned && win && !win.isDestroyed() && win.isVisible()) {
-      applyAlwaysOnTop(true);
-      evaluateCursorHit();
-    }
+    if (!settings.pinned) return;
+    clearTimeout(blurTopTimer);
+    blurTopTimer = setTimeout(() => {
+      if (settings.pinned && win && !win.isDestroyed() && win.isVisible()) {
+        applyAlwaysOnTop(true, true);
+        evaluateCursorHit();
+      }
+    }, 80);
   });
   win.on('show', () => {
+    applyAlwaysOnTop(settings.pinned, true);
     updateTrayMenu();
     startHitTestPoller();
   });
@@ -234,6 +260,8 @@ function createWindow() {
     stopHitTestPoller();
   });
   win.on('closed', () => {
+    clearTimeout(blurTopTimer);
+    clearInterval(topKeepAliveTimer);
     stopHitTestPoller();
   });
 
@@ -267,12 +295,33 @@ function setBoardMode(open) {
 
 function buildMenu() {
   const visible = Boolean(win && !win.isDestroyed() && win.isVisible());
+  const presets = usage.listPresets ? usage.listPresets() : [];
+  const presetSubmenu = presets.length
+    ? [{
+        label: '角色预设',
+        submenu: presets.map((p) => ({
+          label: p.label,
+          type: 'radio',
+          checked: settings.preset === p.id,
+          click: () => {
+            if (settings.preset === p.id) return;
+            settings.preset = p.id;
+            writeSettingsNow();
+            pushSettings();
+            updateTrayMenu();
+            refreshAndPush();
+          },
+        })),
+      }]
+    : [];
+
   return Menu.buildFromTemplate([
     {
       label: boardOpen ? '收起工作台' : '打开工作台',
       click: () => {
         if (!win || win.isDestroyed()) return;
         if (!win.isVisible()) win.show();
+        applyAlwaysOnTop(settings.pinned, true);
         win.focus();
         win.webContents.send('board:toggle');
       },
@@ -286,6 +335,7 @@ function buildMenu() {
       label: '立即刷新',
       click: () => { resetToBottomRight(); refreshAndPush(); },
     },
+    ...presetSubmenu,
     { type: 'separator' },
     {
       label: '放大版工作台',
@@ -301,7 +351,7 @@ function buildMenu() {
       checked: settings.pinned,
       click: (item) => {
         settings.pinned = Boolean(item.checked);
-        if (win && !win.isDestroyed()) applyAlwaysOnTop(settings.pinned);
+        applyAlwaysOnTop(settings.pinned, true);
         saveSettings();
         pushSettings();
         updateTrayMenu();
@@ -331,7 +381,7 @@ function createTray() {
   let img = nativeImage.createFromPath(path.join(__dirname, 'icon.png'));
   if (!img.isEmpty()) img = img.resize({ width: 16, height: 16, quality: 'best' });
   tray = new Tray(img);
-  tray.setToolTip('小鲸鱼 · OpenCode Go');
+  tray.setToolTip('小鲸鱼工作台 · AI 协作助手');
   tray.on('click', toggleWindow);
   tray.on('double-click', toggleWindow);
   updateTrayMenu();
@@ -344,7 +394,7 @@ function toggleWindow() {
     updateTrayMenu();
   } else {
     win.show();
-    applyAlwaysOnTop(settings.pinned);
+    applyAlwaysOnTop(settings.pinned, true);
     win.focus();
     updateTrayMenu();
     setTimeout(refreshAndPush, 120);
@@ -358,9 +408,10 @@ function updateTrayMenu() {
 
 async function refreshAndPush() {
   try {
-    const snap = await usage.getSnapshot();
-    if (win && !win.isDestroyed()) win.webContents.send('usage:snapshot', snap);
-    return snap;
+    const snap = await usage.getSnapshot({ preset: settings.preset });
+    const payload = snap ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }) } : null;
+    if (payload && win && !win.isDestroyed()) win.webContents.send('usage:snapshot', payload);
+    return payload;
   } catch {
     return null;
   }
@@ -369,6 +420,8 @@ async function refreshAndPush() {
 function quitApp() {
   isQuitting = true;
   clearTimeout(saveTimer);
+  clearTimeout(blurTopTimer);
+  clearInterval(topKeepAliveTimer);
   writeSettingsNow();
   app.quit();
 }
@@ -396,8 +449,8 @@ ipcMain.handle('sfx:load', () => {
 
 ipcMain.handle('usage:get', async () => {
   try {
-    const snap = await usage.getSnapshot();
-    return snap ? { ...snap, personas: usage.readPersonas() } : null;
+    const snap = await usage.getSnapshot({ preset: settings.preset });
+    return snap ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }) } : null;
   } catch {
     return null;
   }
@@ -408,6 +461,7 @@ ipcMain.handle('workstation:get', () => {
     return {
       workstation: usage.readWorkstationState(),
       latestEvent: usage.readLatestEvent(),
+      riskAlerts: usage.readRiskAlerts(undefined, { preset: settings.preset }),
     };
   } catch {
     return null;
@@ -418,13 +472,13 @@ ipcMain.handle('board:get', async (_event, opts) => {
   try {
     const force = Boolean(opts && opts.force);
     const [snap, sessionsBySlot, dailyBrief] = await Promise.all([
-      usage.getSnapshot(),
+      usage.getSnapshot({ preset: settings.preset }),
       usage.readWorkerSessions(undefined, { force }),
       usage.readDailyBrief(undefined, { force }),
     ]);
     const workbench = usage.readWorkbenchSummary();
     const fullStats = usage.readWorkerStatsFull();
-    const personas = usage.readPersonas();
+    const personas = usage.readPersonas(undefined, { preset: settings.preset });
     const releaseManifest = usage.readReleaseManifest();
     return {
       ...snap,
@@ -441,6 +495,16 @@ ipcMain.handle('board:get', async (_event, opts) => {
   }
 });
 
+ipcMain.handle('brief:open-history', async (_event, day) => {
+  try {
+    const filePath = await historyArchive.generateHistoryHtml(day, { preset: settings.preset });
+    await shell.openPath(filePath);
+    return { ok: true, path: filePath };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
 ipcMain.handle('board:mode', (_event, open) => setBoardMode(open));
 
 ipcMain.handle('settings:get', () => publicSettings());
@@ -451,9 +515,12 @@ ipcMain.handle('settings:set', (_event, key, value) => {
     if (win && !win.isDestroyed()) win.webContents.setAudioMuted(Boolean(settings.muted));
   } else if (key === 'pinned') {
     settings.pinned = Boolean(value);
-    if (win && !win.isDestroyed()) applyAlwaysOnTop(settings.pinned);
+    applyAlwaysOnTop(settings.pinned, true);
   } else if (key === 'side') {
     settings.side = value === 'left' ? 'left' : 'right';
+  } else if (key === 'preset' && typeof value === 'string' && value.trim()) {
+    settings.preset = value.trim();
+    refreshAndPush();
   } else if (key === 'boardScale') {
     return applyBoardScale(value);
   }
@@ -545,6 +612,7 @@ if (!gotLock) {
   app.on('second-instance', () => {
     if (win && !win.isDestroyed()) {
       win.show();
+      applyAlwaysOnTop(settings.pinned, true);
       win.focus();
       updateTrayMenu();
     }
