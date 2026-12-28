@@ -26,7 +26,11 @@
             <button id="tabBrief" class="sb-tab" type="button" role="tab">战报</button>
           </div>
           <div class="sb-actions">
-            <button id="btnBoardPin" class="sb-icon-btn sb-pin-btn" type="button" title="固定工作台（未固定时移开鼠标会自动收起）">📌</button>
+            <button id="btnBoardPin" class="sb-icon-btn sb-pin-btn" type="button" title="固定工作台（未固定时移开鼠标会自动收起）" aria-label="固定工作台">
+              <svg class="sb-pin-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
             <button id="btnBoardScale" class="sb-icon-btn sb-scale-btn" type="button" title="切换放大版 / 标准版工作台">放大</button>
             <button id="btnBoardRefresh" class="sb-icon-btn" type="button" title="立即强制刷新全部数据"><span class="sb-refresh-glyph">↻</span></button>
             <button id="btnBoardClose" class="sb-icon-btn" type="button" title="收起工作台">×</button>
