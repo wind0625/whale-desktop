@@ -52,8 +52,9 @@
     btnBoardRefresh: $('btnBoardRefresh'),
     btnBoardClose: $('btnBoardClose'),
     sbWsBar: $('sbWsBar'),
+    sbWsPills: $('sbWsPills'),
+    btnAddWorkspace: $('btnAddWorkspace'),
     btnPhoneCard: $('btnPhoneCard'),
-    btnCustomizeOpen: $('btnCustomizeOpen'),
     sbStationSec: $('sbStationSec'),
     sbStationBadge: $('sbStationBadge'),
     sbStationList: $('sbStationList'),
@@ -727,42 +728,40 @@
       activeWorkspaceId = 'all';
     }
 
-    // -1. 多工作区筛选胶囊栏
-    if (els.sbWsBar) {
-      const showWsBar = multiWs || stationSessions.length > 0;
-      els.sbWsBar.classList.toggle('hidden', !showWsBar);
-      if (showWsBar) {
-        els.sbWsBar.textContent = '';
-        const makePill = (id, label, color, urgentCnt) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'sb-ws-pill' + (activeWorkspaceId === id ? ' active' : '');
-          if (color) {
-            const dot = document.createElement('span');
-            dot.className = 'sb-ws-dot';
-            dot.style.background = color;
-            btn.appendChild(dot);
-          }
-          const txt = document.createElement('span');
-          txt.textContent = label;
-          btn.appendChild(txt);
-          if (urgentCnt > 0) {
-            const c = document.createElement('span');
-            c.className = 'sb-ws-cnt';
-            c.textContent = String(urgentCnt);
-            btn.appendChild(c);
-          }
-          btn.addEventListener('click', () => {
-            activeWorkspaceId = id;
-            renderBoard(data);
-          });
-          return btn;
-        };
-        const totalUrgent = workspaces.reduce((s, w) => s + Number(w.urgentCount || 0), 0);
-        els.sbWsBar.appendChild(makePill('all', '全部汇总', '', totalUrgent));
-        for (const w of workspaces) {
-          els.sbWsBar.appendChild(makePill(w.id, w.name, w.color, w.urgentCount || 0));
+    // -1. 多工作区总台筛选胶囊栏（始终可见，单工作区也能一眼看到当前目录并随时点「+ 工作区」）
+    if (els.sbWsPills) {
+      els.sbWsPills.textContent = '';
+      const makePill = (id, label, color, urgentCnt) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sb-ws-pill' + (activeWorkspaceId === id ? ' active' : '');
+        if (color) {
+          const dot = document.createElement('span');
+          dot.className = 'sb-ws-dot';
+          dot.style.background = color;
+          btn.appendChild(dot);
         }
+        const txt = document.createElement('span');
+        txt.textContent = label;
+        btn.appendChild(txt);
+        if (urgentCnt > 0) {
+          const c = document.createElement('span');
+          c.className = 'sb-ws-cnt';
+          c.textContent = String(urgentCnt);
+          btn.appendChild(c);
+        }
+        btn.addEventListener('click', () => {
+          activeWorkspaceId = id;
+          renderBoard(data);
+        });
+        return btn;
+      };
+      if (multiWs) {
+        const totalUrgent = workspaces.reduce((s, w) => s + Number(w.urgentCount || 0), 0);
+        els.sbWsPills.appendChild(makePill('all', '全部汇总', '', totalUrgent));
+      }
+      for (const w of workspaces) {
+        els.sbWsPills.appendChild(makePill(multiWs ? w.id : 'all', w.name, w.color, w.urgentCount || 0));
       }
     }
 
@@ -2590,6 +2589,16 @@
     els.sbCustomizeOverlay.classList.remove('hidden');
   }
 
+  if (els.btnAddWorkspace) {
+    els.btnAddWorkspace.addEventListener('click', async () => {
+      if (!api || typeof api.addWorkspace !== 'function') return;
+      const res = await api.addWorkspace();
+      if (res && res.ok) {
+        playSfx(els.sfxOrb, 0.5);
+        await refreshBoard(true);
+      }
+    });
+  }
   if (els.btnPhoneCard) {
     els.btnPhoneCard.addEventListener('click', async () => {
       if (!api || typeof api.getPhoneCard !== 'function') return;
@@ -2597,13 +2606,10 @@
       if (res && res.ok) {
         playSfx(els.sfxOrb, 0.5);
         const orig = els.btnPhoneCard.textContent;
-        els.btnPhoneCard.textContent = '✓ 电话卡已复制，粘给任意 AI';
+        els.btnPhoneCard.textContent = '✓ 已复制，粘给AI';
         setTimeout(() => { els.btnPhoneCard.textContent = orig; }, 2200);
       }
     });
-  }
-  if (els.btnCustomizeOpen) {
-    els.btnCustomizeOpen.addEventListener('click', openCustomizeOverlay);
   }
   if (els.btnCustomizeClose && els.sbCustomizeOverlay) {
     els.btnCustomizeClose.addEventListener('click', () => {

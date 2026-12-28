@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell, clipboard } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const usage = require('./usage.cjs');
@@ -26,7 +26,7 @@ let hitRegions = [];
 let hitPollTimer = null;
 
 const DEFAULT_PRESET = (usage.readLocalConfig && usage.readLocalConfig().preset) || usage.DEFAULT_PRESET_ID || 'whale-general';
-let settings = { muted: false, pinned: true, side: 'right', boardScale: 'normal', preset: DEFAULT_PRESET, x: null, y: null };
+let settings = { muted: false, pinned: true, side: 'right', boardScale: 'normal', preset: DEFAULT_PRESET, customMascot: '', x: null, y: null };
 
 function curSize() {
   return { w: WIN_W, h: WIN_H };
@@ -52,8 +52,35 @@ function loadSettings() {
   settings.side = settings.side === 'left' ? 'left' : 'right';
   settings.boardScale = settings.boardScale === 'large' ? 'large' : 'normal';
   if (typeof settings.preset !== 'string' || !settings.preset.trim()) settings.preset = DEFAULT_PRESET;
+  if (typeof settings.customMascot !== 'string') settings.customMascot = '';
   if (!Number.isFinite(settings.x)) settings.x = null;
   if (!Number.isFinite(settings.y)) settings.y = null;
+}
+
+const MIME_BY_EXT = { '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+let mascotDataCache = { path: '', mtimeMs: 0, url: '' };
+
+function resolveMascotSrc(localCfg, personas) {
+  const raw = (settings.customMascot && settings.customMascot.trim())
+    || (localCfg && typeof localCfg.mascot === 'string' && localCfg.mascot.trim())
+    || (personas && typeof personas.mascot === 'string' && personas.mascot.trim())
+    || 'assets/DSniang1.png';
+  if (!path.isAbsolute(raw)) return raw;
+  try {
+    const st = fs.statSync(raw);
+    if (!st.isFile() || st.size > 8 * 1024 * 1024) return 'assets/DSniang1.png';
+    if (mascotDataCache.path === raw && mascotDataCache.mtimeMs === st.mtimeMs && mascotDataCache.url) {
+      return mascotDataCache.url;
+    }
+    const ext = path.extname(raw).toLowerCase();
+    const mime = MIME_BY_EXT[ext] || 'image/png';
+    const b64 = fs.readFileSync(raw).toString('base64');
+    const url = `data:${mime};base64,${b64}`;
+    mascotDataCache = { path: raw, mtimeMs: st.mtimeMs, url };
+    return url;
+  } catch {
+    return (personas && personas.mascot) || 'assets/DSniang1.png';
+  }
 }
 
 function writeSettingsNow() {
@@ -338,7 +365,7 @@ function buildMenu() {
     },
     { type: 'separator' },
     {
-      label: '发一张电话卡（接入新会话）',
+      label: '接入新会话（复制接入指令）',
       click: () => {
         try {
           const text = hub.buildPhoneCardPrompt();
@@ -347,13 +374,17 @@ function buildMenu() {
             if (!win.isVisible()) win.show();
             applyAlwaysOnTop(settings.pinned, true);
             win.webContents.send('station:toast', {
-              tag: '☎ 电话卡已复制',
-              text: '已复制轻量接入电话卡！直接粘给任意 AI 小会话即可连进总台~',
-              sub: '支持 Antigravity / DSH / Cursor / Claude Code 等任意本地 Agent',
+              tag: '✓ 已复制新会话接入指令',
+              text: '直接粘给任意 AI 窗口，它的开工/卡住/完工进度就会自动汇总到总台~',
+              sub: '支持 Antigravity / DSH / Cursor / Claude Code 等任意本地工具',
             });
           }
         } catch {}
       },
+    },
+    {
+      label: '添加工作区目录…',
+      click: () => { pickAndAddWorkspace(); },
     },
     {
       label: '用 AI 彻底定制团队…',
@@ -366,6 +397,38 @@ function buildMenu() {
       },
     },
     ...presetSubmenu,
+    {
+      label: '桌宠主形象贴图',
+      submenu: [
+        {
+          label: '选择本地图片替换（PNG / WebP / GIF）…',
+          click: async () => {
+            try {
+              const res = await dialog.showOpenDialog(win || undefined, {
+                title: '选择主控卡通形象贴图',
+                properties: ['openFile'],
+                filters: [{ name: '图片', extensions: ['png', 'webp', 'gif', 'jpg', 'jpeg'] }],
+              });
+              if (!res || res.canceled || !res.filePaths || !res.filePaths[0]) return;
+              settings.customMascot = res.filePaths[0];
+              writeSettingsNow();
+              updateTrayMenu();
+              refreshAndPush();
+            } catch {}
+          },
+        },
+        {
+          label: '恢复当前预设默认形象',
+          enabled: Boolean(settings.customMascot),
+          click: () => {
+            settings.customMascot = '';
+            writeSettingsNow();
+            updateTrayMenu();
+            refreshAndPush();
+          },
+        },
+      ],
+    },
     {
       label: '打开本机配置',
       click: () => {
@@ -457,19 +520,37 @@ function updateTrayMenu() {
   tray.setContextMenu(buildMenu());
 }
 
+async function pickAndAddWorkspace() {
+  try {
+    const res = await dialog.showOpenDialog(win || undefined, {
+      title: '选择要加入总台的项目工作区目录',
+      properties: ['openDirectory'],
+    });
+    if (!res || res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
+    const added = hub.addWorkspaceToConfig(res.filePaths[0]);
+    if (added && added.ok) {
+      refreshAndPush();
+    }
+    return added;
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function refreshAndPush() {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
     const hubSummary = hub.readHubSummary({ preset: settings.preset });
     const localCfg = usage.readLocalConfig();
+    const personas = usage.readPersonas(undefined, { preset: settings.preset });
     const payload = snap
       ? {
           ...snap,
           riskAlerts: hubSummary.riskAlerts,
           stationSessions: hubSummary.stationSessions,
           workspaces: hubSummary.workspaces,
-          mascot: localCfg.mascot || '',
-          personas: usage.readPersonas(undefined, { preset: settings.preset }),
+          mascot: resolveMascotSrc(localCfg, personas),
+          personas,
           runtimeConfig: usage.getRuntimeConfig(),
         }
       : null;
@@ -515,14 +596,15 @@ ipcMain.handle('usage:get', async () => {
     const snap = await usage.getSnapshot({ preset: settings.preset });
     const hubSummary = hub.readHubSummary({ preset: settings.preset });
     const localCfg = usage.readLocalConfig();
+    const personas = usage.readPersonas(undefined, { preset: settings.preset });
     return snap
       ? {
           ...snap,
           riskAlerts: hubSummary.riskAlerts,
           stationSessions: hubSummary.stationSessions,
           workspaces: hubSummary.workspaces,
-          mascot: localCfg.mascot || '',
-          personas: usage.readPersonas(undefined, { preset: settings.preset }),
+          mascot: resolveMascotSrc(localCfg, personas),
+          personas,
           runtimeConfig: usage.getRuntimeConfig(),
         }
       : null;
@@ -569,7 +651,7 @@ ipcMain.handle('board:get', async (_event, opts) => {
       riskAlerts: hubSummary.riskAlerts,
       workspaces: hubSummary.workspaces,
       stationSessions: hubSummary.stationSessions,
-      mascot: localCfg.mascot || '',
+      mascot: resolveMascotSrc(localCfg, personas),
       workbench,
       sessionsBySlot,
       workerStats: fullStats.workers,
@@ -615,6 +697,8 @@ ipcMain.handle('hub:customize-guide', () => {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 });
+
+ipcMain.handle('hub:add-workspace', () => pickAndAddWorkspace());
 
 ipcMain.handle('hub:open-path', async (_event, targetPath) => {
   try {

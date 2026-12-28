@@ -32,18 +32,20 @@
           </div>
         </header>
 
-        <!-- 多工作区筛选胶囊栏（多项目或有外部小会话时自动显示） -->
-        <div id="sbWsBar" class="sb-ws-bar hidden"></div>
-
-        <!-- 标签 1：快捷操作条 + 通讯站活跃小会话 + 分工均衡条 + 主控 + 小助手卡片 -->
-        <div id="paneWorkers" class="sb-body">
-          <div id="hubQuickBar" class="hub-quick-bar">
-            <button id="btnPhoneCard" class="hub-q-btn primary" type="button" title="复制轻量接入电话卡，粘给任意 AI 小会话即可连进总台">☎ 发一张电话卡</button>
-            <button id="btnCustomizeOpen" class="hub-q-btn" type="button" title="查看 5 维度定制清单并一键复制整套改造提示词给本地 AI">✦ 用 AI 彻底定制</button>
+        <!-- 多工作区总台条（随时查看/切换工作区、添加新项目目录、接入外部 AI 会话） -->
+        <div id="sbWsBar" class="sb-ws-bar">
+          <div id="sbWsPills" class="sb-ws-pills"></div>
+          <div class="sb-ws-tools">
+            <button id="btnAddWorkspace" class="sb-ws-tool" type="button" title="选择一个本地项目目录加入总台，自动汇总它的任务与提醒">+ 工作区</button>
+            <button id="btnPhoneCard" class="sb-ws-tool primary" type="button" title="复制一段简短接入指令，粘给任意 AI 窗口，进度就会自动汇总到这里">+ 接入会话</button>
           </div>
+        </div>
+
+        <!-- 标签 1：已接入外部会话 + 分工均衡条 + 主控 + 小助手卡片 -->
+        <div id="paneWorkers" class="sb-body">
           <div id="sbStationSec" class="sb-sec hidden">
             <div class="sb-sec-hd">
-              <span>☎ 通讯站 · 小会话总台</span>
+              <span>已接入的外部会话</span>
               <span id="sbStationBadge" class="sb-badge">0</span>
             </div>
             <div id="sbStationList" class="sb-list"></div>

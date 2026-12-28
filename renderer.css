@@ -1875,14 +1875,47 @@ body {
 .sb-ws-bar {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
   background: #f8fbff;
   border-bottom: 1px solid #e3ecfc;
+}
+.sb-ws-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.sb-ws-bar::-webkit-scrollbar { display: none; }
+.sb-ws-pills::-webkit-scrollbar { display: none; }
+.sb-ws-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.sb-ws-tool {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd9f7;
+  background: #ffffff;
+  color: #203170;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.sb-ws-tool:hover { background: #eef4ff; }
+.sb-ws-tool.primary {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.sb-ws-tool.primary:hover { background: #1d4ed8; }
 .sb-ws-pill {
   display: inline-flex;
   align-items: center;

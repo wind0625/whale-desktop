@@ -58,13 +58,18 @@ test('readStationSessions: 按 blocked > waiting > running > done 排序并过�
   }
 });
 
-test('电话卡、接力卡与五维定制提示词生成完整', () => {
+test('接入指令、接力卡与五维定制提示词生成完整', () => {
   const dir = makeTmpDir();
   try {
     const phone = hub.buildPhoneCardPrompt({ stationDir: dir, sessionId: 'demo-1' });
-    assert.ok(phone.includes('电话卡'));
+    assert.ok(phone.includes('新会话接入指令'));
     assert.ok(phone.includes('demo-1.json'));
     assert.ok(fs.existsSync(path.join(dir, 'inbox')));
+
+    const cfgPath = path.join(dir, 'whale-config.json');
+    const added = hub.addWorkspaceToConfig(dir, { configPath: cfgPath });
+    assert.equal(added.ok, true);
+    assert.ok(fs.existsSync(cfgPath));
 
     const relay = hub.buildRelayCardPrompt({
       workspace: '小鲸鱼',

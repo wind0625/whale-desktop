@@ -2,7 +2,7 @@
   "_comment": "【预设：星星 · 研发协作团队】猫耳小老大 + 6 位研发工位小助手，可通过托盘菜单或 whale-config.json 一键切换。",
   "id": "star-dev",
   "label": "星星 · 研发协作",
-  "mascot": "assets/DSniang1.png",
+  "mascot": "presets/star-dev/avatar-lead.png",
   "version": "1.1.0-star-dev",
   "lead": {
     "slot": "lead",

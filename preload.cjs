@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('whale', {
   getPhoneCard: () => ipcRenderer.invoke('hub:phone-card'),
   getRelayCard: (session) => ipcRenderer.invoke('hub:relay-card', session),
   getCustomizeGuide: () => ipcRenderer.invoke('hub:customize-guide'),
+  addWorkspace: () => ipcRenderer.invoke('hub:add-workspace'),
   openLocalPath: (targetPath) => ipcRenderer.invoke('hub:open-path', targetPath),
   setBoardMode: (open) => ipcRenderer.invoke('board:mode', Boolean(open)),
   getSettings: () => ipcRenderer.invoke('settings:get'),

@@ -216,11 +216,11 @@ function buildPhoneCardPrompt(opts = {}) {
   const sessionId = clip(opts.sessionId || `s-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`, 32);
   const filePath = path.join(inboxDir, `${sessionId}.json`);
   return [
-    '【小鲸鱼通讯站 · 电话卡（轻量报平安协议）】',
-    '你已接入我的桌面小鲸鱼总台。无需改变你的工作方式、无需额外加载重规则，只需在以下 3 个节点把一个极简 JSON 写入本机文件即可：',
+    '【小鲸鱼桌面总台 · 新会话接入指令】',
+    '请把这个会话的进度接入我的桌面小鲸鱼总台。无需改变你的工作方式、无需加载复杂规则，只需在以下 3 个节点把一条简短 JSON 写入本机文件即可：',
     `- 上报文件：${filePath}`,
-    '- 触发时机：① 刚开始干活（state="running"）② 卡住或需要我拍板（state="waiting" 或 "blocked"）③ 干完收工（state="done"）',
-    '- JSON 格式（所有字段用简短人话，不要贴代码日志）：',
+    '- 触发时机：① 开始干活时（state="running"）② 卡住或需要我拍板时（state="waiting" 或 "blocked"）③ 干完收工时（state="done"）',
+    '- JSON 格式（全部用简短人话，不要贴代码日志）：',
     '```json',
     JSON.stringify({
       sessionId,
@@ -234,7 +234,7 @@ function buildPhoneCardPrompt(opts = {}) {
       updatedAt: 'ISO时间戳',
     }, null, 2),
     '```',
-    '收到这张电话卡后，回复我一句“已入网”，然后继续正常处理接下来的任务即可。',
+    '收到后回复我一句“已接入桌面总台”，然后继续正常处理接下来的任务即可。',
   ].join('\n');
 }
 
@@ -310,6 +310,40 @@ function buildCustomizePrompt(opts = {}) {
   ].join('\n');
 }
 
+function addWorkspaceToConfig(folderPath, opts = {}) {
+  const resolved = path.resolve(String(folderPath || '').trim());
+  if (!resolved || !fs.existsSync(resolved)) return { ok: false, error: '目录不存在' };
+  const cfgPath = opts.configPath || path.join(__dirname, 'whale-config.json');
+  const cfg = usage.readLocalConfig(cfgPath);
+  const current = listWorkspaces({ localConfig: cfg, configPath: cfgPath });
+  const exists = current.find((w) => path.resolve(w.projectDir).toLowerCase() === resolved.toLowerCase()
+    || path.resolve(w.worktreeRoot).toLowerCase() === resolved.toLowerCase());
+  if (exists) return { ok: true, workspace: exists, alreadyExists: true };
+
+  const list = Array.isArray(cfg.workspaces) && cfg.workspaces.length
+    ? cfg.workspaces.filter((w) => w && typeof w === 'object' && w.enabled !== false)
+    : current.map((w) => ({
+        id: w.id,
+        name: w.name,
+        color: w.color,
+        worktreeRoot: w.worktreeRoot,
+        projectDir: w.projectDir,
+        enabled: true,
+      }));
+
+  const hasLead = fs.existsSync(path.join(resolved, 'lead'));
+  const worktreeRoot = hasLead ? resolved : path.dirname(resolved);
+  const projectDir = hasLead ? path.join(resolved, 'lead') : resolved;
+  const baseName = clip(path.basename(resolved) || `项目${list.length + 1}`, 20);
+  const id = `ws-${Date.now().toString(36).slice(-5)}`;
+  const color = WORKSPACE_COLORS[list.length % WORKSPACE_COLORS.length];
+  const entry = { id, name: baseName, color, worktreeRoot, projectDir, enabled: true };
+  list.push(entry);
+  cfg.workspaces = list;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+  return { ok: true, workspace: entry, alreadyExists: false };
+}
+
 module.exports = {
   DEFAULT_STATION_DIR,
   WORKSPACE_COLORS,
@@ -318,6 +352,7 @@ module.exports = {
   getInboxDir,
   ensureStationInbox,
   listWorkspaces,
+  addWorkspaceToConfig,
   readStationSessions,
   readHubSummary,
   buildPhoneCardPrompt,
