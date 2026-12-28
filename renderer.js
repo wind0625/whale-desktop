@@ -43,6 +43,7 @@
     bfHistList: $('bfHistList'),
     bfHistAllBtn: $('bfHistAllBtn'),
     sbDecDot: $('sbDecDot'),
+    sbBalanceLabel: $('sbBalanceLabel'),
     sbBalanceTotal: $('sbBalanceTotal'),
     sbBalanceBar: $('sbBalanceBar'),
     sbLeadSlot: $('sbLeadSlot'),
@@ -893,17 +894,44 @@
     els.btnSessionMode.textContent = fullSessionMode ? '完整版' : '简洁版';
     els.btnSessionMode.classList.toggle('full', fullSessionMode);
 
-    // 0. 渲染顶部近期交付分布均衡条（含主控星星与 6 位小助手，直观看到派活率）
+    // 0. 渲染顶部累计交付分布均衡条（动态标出统计日期范围 + 今日项数 + 派活率，不再模糊写“近期”）
     let delegatedDone = 0;
+    const allDays = [];
+    const todayStr = new Date().toLocaleDateString('sv-SE');
+    let todayCount = 0;
+    const collectDays = (entry) => {
+      if (!entry || !Array.isArray(entry.items)) return;
+      for (const it of entry.items) {
+        if (it && typeof it === 'object' && typeof it.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.day)) {
+          allDays.push(it.day);
+          if (it.day === todayStr) todayCount += 1;
+        }
+      }
+    };
+    collectDays(leadStats);
     for (const w of WORKERS) {
-      delegatedDone += Number((workerStats[w.slot] && workerStats[w.slot].done) || 0);
+      const wsEntry = workerStats[w.slot];
+      delegatedDone += Number((wsEntry && wsEntry.done) || 0);
+      collectDays(wsEntry);
     }
     const leadDone = Number((leadStats && leadStats.done) || 0);
     const grandTotal = delegatedDone + leadDone;
     const delegateRate = grandTotal > 0 ? Math.round((delegatedDone / grandTotal) * 100) : 100;
 
+    if (els.sbBalanceLabel) {
+      if (allDays.length) {
+        allDays.sort();
+        const firstDay = allDays[0].slice(5).replace('-', '/');
+        const lastDay = allDays[allDays.length - 1].slice(5).replace('-', '/');
+        els.sbBalanceLabel.textContent = firstDay === lastDay
+          ? `交付分布（${firstDay}）`
+          : `累计交付（${firstDay}–${lastDay}）`;
+      } else {
+        els.sbBalanceLabel.textContent = '累计交付';
+      }
+    }
     els.sbBalanceTotal.textContent = grandTotal > 0
-      ? `共 ${grandTotal} 项 · 派活率 ${delegateRate}%`
+      ? `共 ${grandTotal} 项${todayCount > 0 ? ` · 今日 ${todayCount}` : ''} · 派活 ${delegateRate}%`
       : '0 项';
     els.sbBalanceBar.textContent = '';
     if (grandTotal > 0) {
