@@ -299,61 +299,218 @@
   let singleClickTimer = null;
   let suppressClickUntil = 0;
   let drag = null;
-  let lastIgnore = null;
 
   /* ---------------------------------------------------------------- */
   /* 声音                                                              */
   /* ---------------------------------------------------------------- */
 
-  function playSfx(el, vol = 0.65) {
-    if (!el || settings.muted) return;
+  let audioCtx = null;
+  const sfxBuffers = new Map();
+  let sfxInitPromise = null;
+  const activeAudioSources = new Set();
+
+  function ensureAudioContext() {
     try {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        audioCtx = new Ctx();
+      }
+      return audioCtx;
+    } catch {
+      return null;
+    }
+  }
+
+  function unlockAudio() {
+    try {
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    } catch {}
+  }
+
+  function initSfxAudio() {
+    if (sfxInitPromise) return sfxInitPromise;
+    sfxInitPromise = (async () => {
+      try {
+        if (!api || typeof api.loadSfxBuffers !== 'function') return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        const data = await api.loadSfxBuffers();
+        if (!data || typeof data !== 'object') return;
+        const keys = ['sfxBubbleOpen', 'sfxBubbleFlip', 'sfxOrb'];
+        await Promise.all(keys.map(async (key) => {
+          try {
+            const raw = data[key];
+            if (!raw) return;
+            let arrayBuffer = null;
+            if (raw instanceof ArrayBuffer) {
+              arrayBuffer = raw.slice(0);
+            } else if (ArrayBuffer.isView(raw)) {
+              arrayBuffer = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+            } else if (Array.isArray(raw) || (typeof raw === 'object' && typeof raw.length === 'number')) {
+              arrayBuffer = new Uint8Array(raw).buffer;
+            }
+            if (!arrayBuffer) return;
+            const decoded = await ctx.decodeAudioData(arrayBuffer);
+            if (decoded) sfxBuffers.set(key, decoded);
+          } catch {}
+        }));
+      } catch {}
+    })();
+    return sfxInitPromise;
+  }
+
+  function playWebAudioBuffer(buffer, vol) {
+    const ctx = ensureAudioContext();
+    if (!ctx) return false;
+    try {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      gain.gain.value = vol;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      activeAudioSources.add(source);
+      source.onended = () => {
+        activeAudioSources.delete(source);
+        try { source.disconnect(); } catch {}
+        try { gain.disconnect(); } catch {}
+      };
+      source.start(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function playHtmlAudioFallback(el, vol) {
+    if (!el) return;
+    try {
+      el.muted = false;
       el.volume = vol;
       el.pause();
       el.currentTime = 0;
       const p = el.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          try {
+            const clone = new Audio(el.currentSrc || el.src);
+            clone.muted = false;
+            clone.volume = vol;
+            const cp = clone.play();
+            if (cp && typeof cp.catch === 'function') cp.catch(() => {});
+          } catch {}
+        });
+      }
     } catch {}
+  }
+
+  function playSfx(el, vol = 0.65) {
+    if (!el || settings.muted) return;
+    const buf = el.id ? sfxBuffers.get(el.id) : null;
+    const ctx = buf ? ensureAudioContext() : null;
+    if (buf && ctx) {
+      if (ctx.state === 'running') {
+        if (!playWebAudioBuffer(buf, vol)) playHtmlAudioFallback(el, vol);
+      } else if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+          if (!settings.muted) {
+            if (!playWebAudioBuffer(buf, vol)) playHtmlAudioFallback(el, vol);
+          }
+        }).catch(() => {
+          if (!settings.muted) playHtmlAudioFallback(el, vol);
+        });
+      } else {
+        playHtmlAudioFallback(el, vol);
+      }
+    } else {
+      playHtmlAudioFallback(el, vol);
+    }
   }
 
   function stopAllSfx() {
     for (const el of [els.sfxBubbleOpen, els.sfxBubbleFlip, els.sfxOrb]) {
-      try { el.pause(); } catch {}
+      try { if (el) el.pause(); } catch {}
     }
+    for (const s of activeAudioSources) {
+      try { s.stop(); } catch {}
+    }
+    activeAudioSources.clear();
   }
 
   /* ---------------------------------------------------------------- */
-  /* 透明区域动态鼠标穿透                                               */
+  /* 可交互区域采集与主进程命中同步                                     */
   /* ---------------------------------------------------------------- */
 
-  function setIgnore(ignore) {
-    if (!api) return;
-    const next = Boolean(ignore);
-    if (lastIgnore === next) return;
-    lastIgnore = next;
-    api.setIgnoreMouse(next);
-  }
+  let lastHitRegionsKey = '';
+  let hitSyncRaf = null;
+  let hitSyncTimers = [];
 
-  function isInteractiveTarget(target) {
-    if (!target || typeof target.closest !== 'function') return false;
-    if (target.closest('#whaleWrap')) return true;
-    if (boardOpen && target.closest('.sign-board')) return true;
-    if (!boardOpen && bubbleOpen && target.closest('.bubble-hit')) return true;
-    return false;
-  }
-
-  document.addEventListener('pointermove', (e) => {
-    if (drag) {
-      setIgnore(false);
-      return;
+  function collectHitRegions() {
+    const regions = [];
+    const wr = els.whale && els.whale.getBoundingClientRect();
+    if (wr && wr.width > 0 && wr.height > 0) {
+      regions.push({
+        kind: 'rect',
+        x: Math.round(wr.left - 2),
+        y: Math.round(wr.top - 2),
+        w: Math.round(wr.width + 4),
+        h: Math.round(wr.height + 4),
+      });
     }
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    setIgnore(!isInteractiveTarget(el));
-  });
+    if (boardOpen) {
+      const sb = els.signBoard && els.signBoard.querySelector('.sign-board');
+      const r = sb && sb.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) {
+        regions.push({
+          kind: 'rect',
+          x: Math.round(r.left),
+          y: Math.round(r.top),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        });
+      }
+    } else if (bubbleOpen) {
+      const hitEl = els.bubblePop && (els.bubblePop.querySelector('.bubble-front .bubble-hit') || els.bubbleCard);
+      const r = hitEl && hitEl.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) {
+        regions.push({
+          kind: 'ellipse',
+          cx: Math.round(r.left + r.width / 2),
+          cy: Math.round(r.top + r.height / 2),
+          rx: Math.round(r.width / 2 + 2),
+          ry: Math.round(r.height / 2 + 2),
+        });
+      }
+    }
+    return regions;
+  }
 
-  document.addEventListener('pointerleave', () => {
-    if (!drag) setIgnore(true);
-  });
+  function syncHitRegions() {
+    if (!api || typeof api.setHitRegions !== 'function') return;
+    const regions = collectHitRegions();
+    const key = JSON.stringify(regions);
+    if (key === lastHitRegionsKey) return;
+    lastHitRegionsKey = key;
+    api.setHitRegions(regions);
+  }
+
+  function scheduleHitRegionSync() {
+    if (hitSyncRaf !== null) {
+      cancelAnimationFrame(hitSyncRaf);
+      hitSyncRaf = null;
+    }
+    for (const timer of hitSyncTimers) clearTimeout(timer);
+    hitSyncTimers = [];
+    hitSyncRaf = requestAnimationFrame(() => {
+      hitSyncRaf = null;
+      syncHitRegions();
+    });
+    hitSyncTimers.push(setTimeout(syncHitRegions, 240));
+    hitSyncTimers.push(setTimeout(syncHitRegions, 480));
+  }
 
   /* ---------------------------------------------------------------- */
   /* 设置与左右朝向                                                     */
@@ -372,6 +529,8 @@
       els.btnBoardScale.classList.toggle('active', isLarge);
     }
     if (settings.muted) stopAllSfx();
+    syncHitRegions();
+    scheduleHitRegionSync();
   }
 
   /* ---------------------------------------------------------------- */
@@ -1173,6 +1332,7 @@
       els.signBoard.setAttribute('aria-hidden', 'true');
       playSfx(els.sfxBubbleFlip, 0.55);
     }
+    scheduleHitRegionSync();
   }
 
   /* ---------------------------------------------------------------- */
@@ -1442,6 +1602,7 @@
     els.bubblePop.classList.add('open');
     els.bubblePop.setAttribute('aria-hidden', 'false');
     armNoticeAutoClose(durationMs);
+    scheduleHitRegionSync();
   }
 
   function setBubbleOpen(open) {
@@ -1462,6 +1623,7 @@
         }
       }, 280);
     }
+    scheduleHitRegionSync();
   }
 
   function toggleFlip() {
@@ -1723,6 +1885,11 @@
     }
   });
 
+  els.whale.addEventListener('transitionend', () => scheduleHitRegionSync());
+  els.signBoard.addEventListener('transitionend', () => scheduleHitRegionSync());
+  els.bubblePop.addEventListener('transitionend', () => scheduleHitRegionSync());
+  window.addEventListener('resize', () => scheduleHitRegionSync());
+
   /* ---------------------------------------------------------------- */
   /* 拖拽移动                                                          */
   /* ---------------------------------------------------------------- */
@@ -1730,9 +1897,9 @@
   els.whale.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     if (e.target.closest('#btnBoard')) return;
+    unlockAudio();
     drag = { sx: e.clientX, sy: e.clientY, pointerId: e.pointerId, moved: false };
     try { els.whale.setPointerCapture(e.pointerId); } catch {}
-    setIgnore(false);
     api.dragStart();
   });
 
@@ -1749,10 +1916,8 @@
     if (!drag || (e && e.pointerId !== drag.pointerId)) return;
     const d = drag;
     drag = null;
-    if (d.moved) {
-      suppressClickUntil = Date.now() + 260;
-      api.dragEnd();
-    }
+    if (d.moved) suppressClickUntil = Date.now() + 260;
+    api.dragEnd({ moved: Boolean(d.moved) });
   }
 
   window.addEventListener('pointerup', endDrag);
@@ -1782,6 +1947,8 @@
     try {
       if (api) applySettings(await api.getSettings());
     } catch {}
+    initSfxAudio().catch(() => {});
+    scheduleHitRegionSync();
     await refreshUsage();
     setInterval(refreshUsage, USAGE_POLL_MS);
     setInterval(pollWorkstationOnly, WS_POLL_MS);

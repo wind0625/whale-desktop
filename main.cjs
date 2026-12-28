@@ -4,10 +4,12 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell } = 
 const path = require('path');
 const fs = require('fs');
 const usage = require('./usage.cjs');
+const hitTest = require('./hit-test.cjs');
 
 const WIN_W = 560;
 const WIN_H = 760;
 const EDGE_MARGIN = 6;
+const HIT_POLL_MS = 25;
 
 let win = null;
 let tray = null;
@@ -16,6 +18,8 @@ let boardOpen = false;
 let dragOrigin = null;
 let saveTimer = null;
 let lastIgnoreMouse = null;
+let hitRegions = [];
+let hitPollTimer = null;
 
 let settings = { muted: false, pinned: true, side: 'right', boardScale: 'normal', x: null, y: null };
 
@@ -72,86 +76,92 @@ function pushSettings() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 置顶与鼠标穿透统一控制                                             */
+/* ------------------------------------------------------------------ */
+
+function applyAlwaysOnTop(pinned) {
+  if (!win || win.isDestroyed()) return;
+  if (pinned) win.setAlwaysOnTop(true, 'screen-saver');
+  else win.setAlwaysOnTop(false);
+}
+
+function applyIgnoreMouse(ignore) {
+  if (!win || win.isDestroyed()) return;
+  const next = Boolean(ignore);
+  if (lastIgnoreMouse === next) return;
+  lastIgnoreMouse = next;
+  if (next) win.setIgnoreMouseEvents(true, { forward: true });
+  else win.setIgnoreMouseEvents(false);
+}
+
+function evaluateCursorHit() {
+  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  if (dragOrigin) {
+    applyIgnoreMouse(false);
+    return;
+  }
+  let hit = false;
+  try {
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = win.getContentBounds();
+    hit = hitTest.isCursorOverInteractive(cursor, bounds, hitRegions, settings.side);
+  } catch {
+    hit = false;
+  }
+  applyIgnoreMouse(!hit);
+  if (hit && settings.pinned && !win.isAlwaysOnTop()) {
+    applyAlwaysOnTop(true);
+  }
+}
+
+function startHitTestPoller() {
+  if (hitPollTimer) {
+    clearInterval(hitPollTimer);
+    hitPollTimer = null;
+  }
+  hitPollTimer = setInterval(evaluateCursorHit, HIT_POLL_MS);
+  evaluateCursorHit();
+}
+
+function stopHitTestPoller() {
+  if (hitPollTimer) {
+    clearInterval(hitPollTimer);
+    hitPollTimer = null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 窗口与自动贴边 / 左右朝向                                           */
 /* ------------------------------------------------------------------ */
 
-function savedPositionOnScreen() {
-  if (settings.x === null || settings.y === null) return false;
-  const sz = curSize();
-  return screen.getAllDisplays().some(({ workArea: wa }) => (
-    settings.x + sz.w > wa.x + 60 &&
-    settings.x < wa.x + wa.width - 60 &&
-    settings.y + sz.h > wa.y + 60 &&
-    settings.y < wa.y + wa.height - 60
-  ));
-}
-
-function isWindowFullyVisible(b) {
-  if (!b) return false;
-  return screen.getAllDisplays().some(({ workArea: wa }) => (
-    b.x >= wa.x &&
-    b.y >= wa.y &&
-    b.x + b.width <= wa.x + wa.width &&
-    b.y + b.height <= wa.y + wa.height
-  ));
-}
-
-function clampBoundsToWorkArea(x, y, sz) {
-  const cx = Math.round(x + sz.w / 2);
-  const cy = Math.round(y + sz.h / 2);
-  const wa = screen.getDisplayNearestPoint({ x: cx, y: cy }).workArea;
-  const minX = wa.x + EDGE_MARGIN;
-  const maxX = Math.max(minX, wa.x + wa.width - sz.w - EDGE_MARGIN);
-  const minY = wa.y + EDGE_MARGIN;
-  const maxY = Math.max(minY, wa.y + wa.height - sz.h - EDGE_MARGIN);
-  return {
-    x: Math.round(Math.min(maxX, Math.max(minX, x))),
-    y: Math.round(Math.min(maxY, Math.max(minY, y))),
-    width: sz.w,
-    height: sz.h,
-  };
-}
-
-function ensureVisibleOnScreen() {
-  if (!win || win.isDestroyed()) return false;
-  const b = win.getBounds();
-  if (isWindowFullyVisible(b)) return false;
-  const sz = curSize();
-  const next = clampBoundsToWorkArea(b.x, b.y, sz);
-  win.setBounds(next);
-  syncSideFromBounds(next);
-  settings.x = next.x;
-  settings.y = next.y;
-  clearTimeout(saveTimer);
-  writeSettingsNow();
-  return true;
+function bottomRightBounds() {
+  return hitTest.computeBottomRightBounds(screen.getPrimaryDisplay().workArea, WIN_W, WIN_H, EDGE_MARGIN);
 }
 
 function initialBounds() {
   const sz = curSize();
-  if (savedPositionOnScreen()) {
-    // 若历史 settings.json 是旧画布尺寸保存的坐标，按底边/贴边锚点自动夹回屏幕内，防止小鲸鱼跑出屏幕
-    return clampBoundsToWorkArea(settings.x, settings.y, sz);
+  if (Number.isFinite(settings.x) && Number.isFinite(settings.y)) {
+    return { x: Math.round(settings.x), y: Math.round(settings.y), width: sz.w, height: sz.h };
   }
-  const wa = screen.getPrimaryDisplay().workArea;
   settings.side = 'right';
-  return {
-    x: Math.round(wa.x + wa.width - sz.w - EDGE_MARGIN),
-    y: Math.round(wa.y + wa.height - sz.h - EDGE_MARGIN),
-    width: sz.w,
-    height: sz.h,
-  };
+  return bottomRightBounds();
 }
 
-function syncSideFromBounds(b) {
-  const wa = screen.getDisplayMatching(b).workArea;
-  const centerX = b.x + b.width / 2;
-  const nextSide = centerX < wa.x + wa.width / 2 ? 'left' : 'right';
-  if (settings.side !== nextSide) {
-    settings.side = nextSide;
-    pushSettings();
+function resetToBottomRight() {
+  const next = bottomRightBounds();
+  settings.side = 'right';
+  settings.x = next.x;
+  settings.y = next.y;
+  if (win && !win.isDestroyed()) {
+    win.setBounds(next);
+    if (!win.isVisible()) win.show();
+    applyAlwaysOnTop(settings.pinned);
   }
-  return { wa, nextSide };
+  clearTimeout(saveTimer);
+  writeSettingsNow();
+  pushSettings();
+  updateTrayMenu();
+  evaluateCursorHit();
 }
 
 function createWindow() {
@@ -180,16 +190,17 @@ function createWindow() {
     },
   });
 
-  win.setAlwaysOnTop(settings.pinned, 'floating');
+  applyAlwaysOnTop(settings.pinned);
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.loadFile(path.join(__dirname, 'renderer.html'));
 
   win.once('ready-to-show', () => {
     if (!win || win.isDestroyed()) return;
-    clampToScreen();
+    win.webContents.setAudioMuted(Boolean(settings.muted));
     win.show();
-    win.setAlwaysOnTop(settings.pinned, 'floating');
+    applyAlwaysOnTop(settings.pinned);
     updateTrayMenu();
+    startHitTestPoller();
   });
 
   win.on('close', (e) => {
@@ -200,38 +211,36 @@ function createWindow() {
     }
   });
   win.on('moved', () => {
-    if (!win || win.isDestroyed() || dragOrigin) return;
-    const nb = win.getBounds();
-    settings.x = nb.x;
-    settings.y = nb.y;
-    saveSettings();
+    if (win && !win.isDestroyed() && !dragOrigin) {
+      const nb = win.getBounds();
+      settings.x = nb.x;
+      settings.y = nb.y;
+      saveSettings();
+    }
+    evaluateCursorHit();
   });
-  win.on('show', updateTrayMenu);
-  win.on('hide', updateTrayMenu);
+  win.on('blur', () => {
+    if (settings.pinned && win && !win.isDestroyed() && win.isVisible()) {
+      applyAlwaysOnTop(true);
+      evaluateCursorHit();
+    }
+  });
+  win.on('show', () => {
+    updateTrayMenu();
+    startHitTestPoller();
+  });
+  win.on('hide', () => {
+    updateTrayMenu();
+    stopHitTestPoller();
+  });
+  win.on('closed', () => {
+    stopHitTestPoller();
+  });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
-}
-
-function clampToScreen() {
-  if (!win || win.isDestroyed()) return;
-  const b = win.getBounds();
-  const sz = curSize();
-  const { wa } = syncSideFromBounds(b);
-  const minX = wa.x + EDGE_MARGIN;
-  const maxX = Math.max(minX, wa.x + wa.width - sz.w - EDGE_MARGIN);
-  const minY = wa.y + EDGE_MARGIN;
-  const maxY = Math.max(minY, wa.y + wa.height - sz.h - EDGE_MARGIN);
-  const x = Math.min(maxX, Math.max(minX, b.x));
-  const y = Math.min(maxY, Math.max(minY, b.y));
-  win.setBounds({ x: Math.round(x), y: Math.round(y), width: sz.w, height: sz.h });
-  const nb = win.getBounds();
-  settings.x = nb.x;
-  settings.y = nb.y;
-  clearTimeout(saveTimer);
-  writeSettingsNow();
 }
 
 function applyBoardScale(scale) {
@@ -263,7 +272,6 @@ function buildMenu() {
       label: boardOpen ? '收起工作台' : '打开工作台',
       click: () => {
         if (!win || win.isDestroyed()) return;
-        ensureVisibleOnScreen();
         if (!win.isVisible()) win.show();
         win.focus();
         win.webContents.send('board:toggle');
@@ -276,7 +284,7 @@ function buildMenu() {
     },
     {
       label: '立即刷新',
-      click: () => { refreshAndPush(); },
+      click: () => { resetToBottomRight(); refreshAndPush(); },
     },
     { type: 'separator' },
     {
@@ -293,7 +301,7 @@ function buildMenu() {
       checked: settings.pinned,
       click: (item) => {
         settings.pinned = Boolean(item.checked);
-        if (win && !win.isDestroyed()) win.setAlwaysOnTop(settings.pinned, 'floating');
+        if (win && !win.isDestroyed()) applyAlwaysOnTop(settings.pinned);
         saveSettings();
         pushSettings();
         updateTrayMenu();
@@ -305,6 +313,7 @@ function buildMenu() {
       checked: settings.muted,
       click: (item) => {
         settings.muted = Boolean(item.checked);
+        if (win && !win.isDestroyed()) win.webContents.setAudioMuted(Boolean(settings.muted));
         saveSettings();
         pushSettings();
         updateTrayMenu();
@@ -331,19 +340,11 @@ function createTray() {
 function toggleWindow() {
   if (!win || win.isDestroyed()) return;
   if (win.isVisible()) {
-    // 如果小鲸鱼此时有一部分或全部跑出屏幕外，点击托盘直接拉回最近可见位置，而不是误隐藏
-    if (ensureVisibleOnScreen()) {
-      win.setAlwaysOnTop(settings.pinned, 'floating');
-      win.focus();
-      updateTrayMenu();
-      return;
-    }
     win.hide();
     updateTrayMenu();
   } else {
-    ensureVisibleOnScreen();
     win.show();
-    win.setAlwaysOnTop(settings.pinned, 'floating');
+    applyAlwaysOnTop(settings.pinned);
     win.focus();
     updateTrayMenu();
     setTimeout(refreshAndPush, 120);
@@ -375,6 +376,23 @@ function quitApp() {
 /* ------------------------------------------------------------------ */
 /* IPC                                                                 */
 /* ------------------------------------------------------------------ */
+
+ipcMain.handle('sfx:load', () => {
+  const files = {
+    sfxBubbleOpen: path.join(__dirname, 'assets', 'D1.mp3'),
+    sfxBubbleFlip: path.join(__dirname, 'assets', 'D2.mp3'),
+    sfxOrb: path.join(__dirname, 'assets', 'minecraft-exp-orb.wav'),
+  };
+  const out = { sfxBubbleOpen: null, sfxBubbleFlip: null, sfxOrb: null };
+  for (const key of Object.keys(files)) {
+    try {
+      out[key] = new Uint8Array(fs.readFileSync(files[key]));
+    } catch {
+      out[key] = null;
+    }
+  }
+  return out;
+});
 
 ipcMain.handle('usage:get', async () => {
   try {
@@ -430,9 +448,10 @@ ipcMain.handle('settings:get', () => publicSettings());
 ipcMain.handle('settings:set', (_event, key, value) => {
   if (key === 'muted') {
     settings.muted = Boolean(value);
+    if (win && !win.isDestroyed()) win.webContents.setAudioMuted(Boolean(settings.muted));
   } else if (key === 'pinned') {
     settings.pinned = Boolean(value);
-    if (win && !win.isDestroyed()) win.setAlwaysOnTop(settings.pinned, 'floating');
+    if (win && !win.isDestroyed()) applyAlwaysOnTop(settings.pinned);
   } else if (key === 'side') {
     settings.side = value === 'left' ? 'left' : 'right';
   } else if (key === 'boardScale') {
@@ -444,13 +463,18 @@ ipcMain.handle('settings:set', (_event, key, value) => {
   return publicSettings();
 });
 
-ipcMain.on('win:ignore-mouse', (_event, ignore) => {
+ipcMain.on('win:ignore-mouse', (_event, _ignore) => {
   if (!win || win.isDestroyed()) return;
-  const next = Boolean(ignore);
-  if (lastIgnoreMouse === next) return;
-  lastIgnoreMouse = next;
-  if (next) win.setIgnoreMouseEvents(true, { forward: true });
-  else win.setIgnoreMouseEvents(false);
+  if (dragOrigin) {
+    applyIgnoreMouse(false);
+    return;
+  }
+  evaluateCursorHit();
+});
+
+ipcMain.on('win:hit-regions', (_event, regions) => {
+  hitRegions = hitTest.sanitizeHitRegions(regions);
+  evaluateCursorHit();
 });
 
 ipcMain.on('win:context-menu', () => {
@@ -475,8 +499,7 @@ ipcMain.handle('drag:start', () => {
     cursorX: cursor.x,
     cursorY: cursor.y,
   };
-  lastIgnoreMouse = false;
-  win.setIgnoreMouseEvents(false);
+  applyIgnoreMouse(false);
   return true;
 });
 
@@ -489,10 +512,25 @@ ipcMain.handle('drag:move', () => {
   win.setBounds({ x, y, width: sz.w, height: sz.h });
 });
 
-ipcMain.handle('drag:end', () => {
+ipcMain.handle('drag:end', (_event, opts) => {
   if (!dragOrigin) return;
   dragOrigin = null;
-  clampToScreen();
+  if (win && !win.isDestroyed() && (opts === undefined || opts.moved !== false)) {
+    const b = win.getBounds();
+    const center = hitTest.computeWhaleCenter(b, settings.side, WIN_W, WIN_H, EDGE_MARGIN);
+    const wa = screen.getDisplayNearestPoint({ x: Math.round(center.x), y: Math.round(center.y) }).workArea;
+    const drop = hitTest.computeFreeDropBounds(b, settings.side, wa, WIN_W, WIN_H, EDGE_MARGIN);
+    if (drop.sideChanged) {
+      settings.side = drop.side;
+      win.setBounds({ x: drop.x, y: drop.y, width: drop.width, height: drop.height });
+      pushSettings();
+    }
+    settings.x = drop.x;
+    settings.y = drop.y;
+    clearTimeout(saveTimer);
+    writeSettingsNow();
+  }
+  evaluateCursorHit();
 });
 
 /* ------------------------------------------------------------------ */
@@ -505,7 +543,6 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => {
     if (win && !win.isDestroyed()) {
-      ensureVisibleOnScreen();
       win.show();
       win.focus();
       updateTrayMenu();
@@ -516,12 +553,13 @@ if (!gotLock) {
     loadSettings();
     createWindow();
     createTray();
-    screen.on('display-metrics-changed', () => ensureVisibleOnScreen());
-    screen.on('display-removed', () => ensureVisibleOnScreen());
+    screen.on('display-metrics-changed', () => evaluateCursorHit());
+    screen.on('display-removed', () => evaluateCursorHit());
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
+    stopHitTestPoller();
   });
 
   app.on('window-all-closed', () => {
