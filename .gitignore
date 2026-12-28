@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+auth.json
+settings.json
+_wt-state.json
