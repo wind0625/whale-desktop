@@ -1,9 +1,20 @@
 {
   "_comment": "复制本文件为 whale-config.json（已被 .gitignore 忽略，不会提交进仓库），按本机工作区与个人习惯按需填写即可。",
   "preset": "whale-general",
+  "mascot": "",
   "worktreeRoot": "",
   "projectDir": "",
   "personasPath": "",
+  "workspaces": [
+    {
+      "id": "main",
+      "name": "主工作区",
+      "color": "#2563eb",
+      "worktreeRoot": "",
+      "projectDir": "",
+      "enabled": false
+    }
+  ],
   "alerts": {
     "enabled": true,
     "replyWarnMinutes": 30,

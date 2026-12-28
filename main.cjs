@@ -1,11 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const usage = require('./usage.cjs');
 const hitTest = require('./hit-test.cjs');
 const historyArchive = require('./history.cjs');
+const hub = require('./hub.cjs');
 
 const WIN_W = 560;
 const WIN_H = 760;
@@ -335,6 +336,35 @@ function buildMenu() {
       label: '立即刷新',
       click: () => { resetToBottomRight(); refreshAndPush(); },
     },
+    { type: 'separator' },
+    {
+      label: '发一张电话卡（接入新会话）',
+      click: () => {
+        try {
+          const text = hub.buildPhoneCardPrompt();
+          clipboard.writeText(text);
+          if (win && !win.isDestroyed()) {
+            if (!win.isVisible()) win.show();
+            applyAlwaysOnTop(settings.pinned, true);
+            win.webContents.send('station:toast', {
+              tag: '☎ 电话卡已复制',
+              text: '已复制轻量接入电话卡！直接粘给任意 AI 小会话即可连进总台~',
+              sub: '支持 Antigravity / DSH / Cursor / Claude Code 等任意本地 Agent',
+            });
+          }
+        } catch {}
+      },
+    },
+    {
+      label: '用 AI 彻底定制团队…',
+      click: () => {
+        if (!win || win.isDestroyed()) return;
+        if (!win.isVisible()) win.show();
+        applyAlwaysOnTop(settings.pinned, true);
+        win.focus();
+        win.webContents.send('customize:open');
+      },
+    },
     ...presetSubmenu,
     {
       label: '打开本机配置',
@@ -430,8 +460,18 @@ function updateTrayMenu() {
 async function refreshAndPush() {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
+    const hubSummary = hub.readHubSummary({ preset: settings.preset });
+    const localCfg = usage.readLocalConfig();
     const payload = snap
-      ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }), runtimeConfig: usage.getRuntimeConfig() }
+      ? {
+          ...snap,
+          riskAlerts: hubSummary.riskAlerts,
+          stationSessions: hubSummary.stationSessions,
+          workspaces: hubSummary.workspaces,
+          mascot: localCfg.mascot || '',
+          personas: usage.readPersonas(undefined, { preset: settings.preset }),
+          runtimeConfig: usage.getRuntimeConfig(),
+        }
       : null;
     if (payload && win && !win.isDestroyed()) win.webContents.send('usage:snapshot', payload);
     return payload;
@@ -473,8 +513,18 @@ ipcMain.handle('sfx:load', () => {
 ipcMain.handle('usage:get', async () => {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
+    const hubSummary = hub.readHubSummary({ preset: settings.preset });
+    const localCfg = usage.readLocalConfig();
     return snap
-      ? { ...snap, personas: usage.readPersonas(undefined, { preset: settings.preset }), runtimeConfig: usage.getRuntimeConfig() }
+      ? {
+          ...snap,
+          riskAlerts: hubSummary.riskAlerts,
+          stationSessions: hubSummary.stationSessions,
+          workspaces: hubSummary.workspaces,
+          mascot: localCfg.mascot || '',
+          personas: usage.readPersonas(undefined, { preset: settings.preset }),
+          runtimeConfig: usage.getRuntimeConfig(),
+        }
       : null;
   } catch {
     return null;
@@ -483,10 +533,13 @@ ipcMain.handle('usage:get', async () => {
 
 ipcMain.handle('workstation:get', () => {
   try {
+    const hubSummary = hub.readHubSummary({ preset: settings.preset });
     return {
       workstation: usage.readWorkstationState(),
       latestEvent: usage.readLatestEvent(),
-      riskAlerts: usage.readRiskAlerts(undefined, { preset: settings.preset }),
+      riskAlerts: hubSummary.riskAlerts,
+      stationSessions: hubSummary.stationSessions,
+      workspaces: hubSummary.workspaces,
     };
   } catch {
     return null;
@@ -501,13 +554,22 @@ ipcMain.handle('board:get', async (_event, opts) => {
       usage.readWorkerSessions(undefined, { force }),
       usage.readDailyBrief(undefined, { force }),
     ]);
-    const workbench = usage.readWorkbenchSummary();
+    const hubSummary = hub.readHubSummary({ preset: settings.preset, force });
+    const localCfg = usage.readLocalConfig();
+    const workbench = {
+      decisions: hubSummary.decisions,
+      tasks: hubSummary.tasks,
+    };
     const fullStats = usage.readWorkerStatsFull();
     const personas = usage.readPersonas(undefined, { preset: settings.preset });
     const releaseManifest = usage.readReleaseManifest();
     const runtimeConfig = usage.getRuntimeConfig();
     return {
       ...snap,
+      riskAlerts: hubSummary.riskAlerts,
+      workspaces: hubSummary.workspaces,
+      stationSessions: hubSummary.stationSessions,
+      mascot: localCfg.mascot || '',
       workbench,
       sessionsBySlot,
       workerStats: fullStats.workers,
@@ -519,6 +581,50 @@ ipcMain.handle('board:get', async (_event, opts) => {
     };
   } catch {
     return null;
+  }
+});
+
+ipcMain.handle('hub:phone-card', () => {
+  try {
+    const text = hub.buildPhoneCardPrompt();
+    clipboard.writeText(text);
+    return { ok: true, text, inboxDir: hub.getInboxDir() };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('hub:relay-card', (_event, session) => {
+  try {
+    const text = hub.buildRelayCardPrompt(session || {});
+    clipboard.writeText(text);
+    return { ok: true, text };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('hub:customize-guide', () => {
+  try {
+    return {
+      ok: true,
+      dimensions: hub.CUSTOMIZE_DIMENSIONS,
+      prompt: hub.buildCustomizePrompt({ appDir: __dirname }),
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
+ipcMain.handle('hub:open-path', async (_event, targetPath) => {
+  try {
+    if (!targetPath || typeof targetPath !== 'string') return { ok: false };
+    const resolved = path.resolve(targetPath);
+    if (!fs.existsSync(resolved)) return { ok: false };
+    await shell.openPath(resolved);
+    return { ok: true };
+  } catch {
+    return { ok: false };
   }
 });
 
@@ -647,6 +753,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     loadSettings();
+    hub.ensureStationInbox();
     createWindow();
     createTray();
     screen.on('display-metrics-changed', () => evaluateCursorHit());

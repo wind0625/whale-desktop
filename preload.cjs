@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('whale', {
   getWorkstation: () => ipcRenderer.invoke('workstation:get'),
   getBoard: (opts) => ipcRenderer.invoke('board:get', opts),
   openHistoryDetail: (day) => ipcRenderer.invoke('brief:open-history', day),
+  getPhoneCard: () => ipcRenderer.invoke('hub:phone-card'),
+  getRelayCard: (session) => ipcRenderer.invoke('hub:relay-card', session),
+  getCustomizeGuide: () => ipcRenderer.invoke('hub:customize-guide'),
+  openLocalPath: (targetPath) => ipcRenderer.invoke('hub:open-path', targetPath),
   setBoardMode: (open) => ipcRenderer.invoke('board:mode', Boolean(open)),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSetting: (key, value) => ipcRenderer.invoke('settings:set', key, value),
@@ -32,4 +36,6 @@ contextBridge.exposeInMainWorld('whale', {
   onSnapshot: (callback) => subscribe('usage:snapshot', callback),
   onSettings: (callback) => subscribe('settings:changed', callback),
   onBoardToggle: (callback) => subscribe('board:toggle', callback),
+  onStationToast: (callback) => subscribe('station:toast', callback),
+  onOpenCustomize: (callback) => subscribe('customize:open', callback),
 });

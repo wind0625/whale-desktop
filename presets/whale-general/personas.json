@@ -2,6 +2,7 @@
   "_comment": "【预设：鲸鲸 · 通用策划与多 Agent 协作管家（默认）】可直接修改或复制本目录新建你自己的预设包，在右上角托盘菜单或 whale-config.json 中一键切换。",
   "id": "whale-general",
   "label": "鲸鲸 · 通用策划",
+  "mascot": "assets/DSniang1.png",
   "version": "1.2.0-general",
   "lead": {
     "slot": "lead",

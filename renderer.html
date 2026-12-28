@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>小鲸鱼 · OpenCode Go</title>
+  <title>小鲸鱼工作台 · AI 协作助手</title>
   <link rel="stylesheet" href="renderer.css">
 </head>
 <body>
@@ -32,8 +32,22 @@
           </div>
         </header>
 
-        <!-- 标签 1：分工均衡条 + 简洁/完整开关 + 主控星星 + 6 位小助手单行卡片 -->
+        <!-- 多工作区筛选胶囊栏（多项目或有外部小会话时自动显示） -->
+        <div id="sbWsBar" class="sb-ws-bar hidden"></div>
+
+        <!-- 标签 1：快捷操作条 + 通讯站活跃小会话 + 分工均衡条 + 主控 + 小助手卡片 -->
         <div id="paneWorkers" class="sb-body">
+          <div id="hubQuickBar" class="hub-quick-bar">
+            <button id="btnPhoneCard" class="hub-q-btn primary" type="button" title="复制轻量接入电话卡，粘给任意 AI 小会话即可连进总台">☎ 发一张电话卡</button>
+            <button id="btnCustomizeOpen" class="hub-q-btn" type="button" title="查看 5 维度定制清单并一键复制整套改造提示词给本地 AI">✦ 用 AI 彻底定制</button>
+          </div>
+          <div id="sbStationSec" class="sb-sec hidden">
+            <div class="sb-sec-hd">
+              <span>☎ 通讯站 · 小会话总台</span>
+              <span id="sbStationBadge" class="sb-badge">0</span>
+            </div>
+            <div id="sbStationList" class="sb-list"></div>
+          </div>
           <div id="sbBalance" class="balance-box">
             <div class="balance-hd">
               <span>近期交付分布 · <span id="sbBalanceTotal" class="balance-total">0 项</span></span>
@@ -131,9 +145,22 @@
         </div>
 
         <footer class="sb-foot" title="按住拖动工作台位置">
-          <span id="sbQuota">OpenCode Go --</span>
-          <span id="sbBill">今日 $--</span>
+          <span id="sbQuota">本地协作模式</span>
+          <span id="sbBill">零外网依赖</span>
         </footer>
+
+        <!-- 5 维度彻底定制引导浮层 -->
+        <div id="sbCustomizeOverlay" class="cust-overlay hidden" role="dialog" aria-label="用 AI 彻底定制你的团队">
+          <div class="cust-hd">
+            <div class="cust-title">✦ 用 AI 彻底定制你的团队</div>
+            <button id="btnCustomizeClose" class="sb-icon-btn" type="button" title="关闭引导">×</button>
+          </div>
+          <p class="cust-intro">建议一次把下面 5 块一起定好，再把提示词粘给你的本地 AI 整套改齐，避免东改一处导致风格割裂：</p>
+          <div id="custDimList" class="cust-dims"></div>
+          <div class="cust-foot">
+            <button id="btnCopyCustomizePrompt" class="cust-copy-btn" type="button">一键复制整套改造提示词</button>
+          </div>
+        </div>
       </div>
 
       <!-- 漫画思考小圆尾巴（连接白板与右下角/左下角原图小鲸鱼娘） -->

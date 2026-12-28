@@ -6,7 +6,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "test": "node --test usage.test.mjs hit-test.test.mjs"
+    "test": "node --test usage.test.mjs hit-test.test.mjs hub.test.mjs"
   },
   "license": "MIT",
   "dependencies": {
