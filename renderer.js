@@ -1859,7 +1859,7 @@
       els.stage.classList.add('board-mode');
       els.signBoard.setAttribute('aria-hidden', 'false');
       playSfx(els.sfxBubbleOpen, 0.6);
-      refreshBoard();
+      refreshBoard(true);
       armBoardAutoHide();
     } else {
       clearTimeout(boardTimer);
