@@ -756,6 +756,16 @@ ipcMain.handle('hub:relay-card', (_event, session) => {
   }
 });
 
+ipcMain.handle('hub:review-card', (_event, session) => {
+  try {
+    const text = hub.buildReviewCardPrompt(session || {});
+    clipboard.writeText(text);
+    return { ok: true, text };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+});
+
 ipcMain.handle('hub:customize-guide', () => {
   try {
     return {

@@ -852,6 +852,7 @@
       els.sbStationList.textContent = '';
       const stateLabelMap = { running: '干活中', waiting: '等你拍板', blocked: '卡住了', stale: '久未更新', done: '已完工' };
       for (const sess of filteredStation.slice(0, 12)) {
+        const doneNoEvidence = sess.state === 'done' && !sess.evidence;
         const card = document.createElement('div');
         card.className = 'st-card';
         const top = document.createElement('div');
@@ -865,8 +866,15 @@
         title.className = 'st-title';
         title.textContent = sess.title || sess.id;
         const stEl = document.createElement('span');
-        stEl.className = 'st-state ' + (sess.state || 'running');
-        stEl.textContent = stateLabelMap[sess.state] || '干活中';
+        stEl.className = 'st-state ' + (sess.state || 'running') + (doneNoEvidence ? ' unproven' : '');
+        stEl.textContent = sess.state === 'done'
+          ? (doneNoEvidence ? '口头完工' : '完工 · 有实证')
+          : (stateLabelMap[sess.state] || '干活中');
+        if (sess.state === 'done') {
+          stEl.title = doneNoEvidence
+            ? '只有口头摘要，未附可核查的实证'
+            : '已附完工实证（仍需人工或独立审查核验其真实性）';
+        }
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'st-dismiss';
@@ -889,6 +897,17 @@
           sum.className = 'st-sum';
           sum.textContent = sess.summary;
           card.appendChild(sum);
+        }
+        if (sess.evidence) {
+          const evEl = document.createElement('div');
+          evEl.className = 'st-evidence';
+          evEl.textContent = '实证：' + sess.evidence;
+          card.appendChild(evEl);
+        } else if (doneNoEvidence) {
+          const evEl = document.createElement('div');
+          evEl.className = 'st-evidence missing';
+          evEl.textContent = '⚠ 未附实证，仅口头完工：请补实测结果 / 截图位置 / 关键改动或来源依据';
+          card.appendChild(evEl);
         }
         if (sess.assumptions) {
           const asEl = document.createElement('div');
@@ -922,6 +941,22 @@
             copyWithFlash(cmd, replyBtn, '复制回复口令');
           });
           acts.appendChild(replyBtn);
+        }
+        if (sess.state === 'done') {
+          const reviewBtn = document.createElement('button');
+          reviewBtn.type = 'button';
+          reviewBtn.className = 'st-btn review';
+          reviewBtn.textContent = '独立审查';
+          reviewBtn.title = '复制只带目标与产出指针的红队审查卡，粘给新会话或另一个模型，先挑错不讨好';
+          reviewBtn.addEventListener('click', async () => {
+            if (!api || typeof api.getReviewCard !== 'function') return;
+            const res = await api.getReviewCard(sess);
+            if (res && res.ok) {
+              reviewBtn.textContent = '✓ 已复制';
+              setTimeout(() => { reviewBtn.textContent = '独立审查'; }, 1400);
+            }
+          });
+          acts.appendChild(reviewBtn);
         }
         const relayBtn = document.createElement('button');
         relayBtn.type = 'button';

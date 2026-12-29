@@ -17,11 +17,33 @@ const DEFAULT_STATION_DIR = path.join(os.homedir(), '.whale-desktop', 'station')
 const WORKSPACE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#db2777', '#ea580c'];
 const VALID_STATES = new Set(['running', 'waiting', 'done', 'blocked', 'stale']);
 const MAX_INBOX_FILE_BYTES = 64 * 1024;
+const PHONE_CARD_MAX_CHARS = 1120;
 const AUTO_PRUNE_AGE_MS = 7 * 24 * 3600 * 1000;
 const RUNNING_STALE_MS = 45 * 60 * 1000;
+const EVIDENCE_PLACEHOLDERS = new Set([
+  '无', '暂无', '没有', '无实证', '暂无实证', '没有实证', '待补', '待补充', '待完善',
+  '未验证', '未实证', '口头', '口头完成', '已完成', '完成', 'done', 'n/a', 'na', 'none', 'null', '略',
+  '见附件', '见截图', '有截图', '已截图', '截图', '有图',
+]);
+// “已完成优化 / 测试通过 / 已修复”等纯口头结论，即使填进 evidence 也不算实证。
+const EVIDENCE_CLAIM_RE = /^(?:(?:已经?|全部|都)*(?:完成|做完|搞定|交付|修复|解决|优化|处理|验证|自测|测试|检查|确认|实测)(?:了|好|完毕|已?通过|已?成功|完成|优化|交付|修复|实测)?|(?:已经?|全部|都)*(?:通过|成功|没问题|ok|pass|passed|success|good|great|lgtm))$/i;
 
 function clip(val, max = 140) {
   return String(val == null ? '' : val).replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/**
+ * 归一化完工实证。空值或“无 / 已完成 / n/a”之类的口头占位都不算实证；
+ * 这里只判断“有没有附依据”，不替代对依据真实性的独立复核。
+ */
+function normalizeEvidence(val) {
+  const text = clip(val, 240);
+  if (!text) return '';
+  const compact = text
+    .replace(/[\s。.;；,，:：!！?？'"“”‘’]+/g, '')
+    .toLowerCase();
+  if (!compact || EVIDENCE_PLACEHOLDERS.has(compact) || EVIDENCE_CLAIM_RE.test(compact)) return '';
+  return text;
 }
 
 function getStationDir(opts = {}) {
@@ -134,6 +156,8 @@ function readStationSessions(opts = {}) {
       }
       const id = clip(raw.sessionId || file.replace(/\.json$/i, ''), 48);
       const workspace = clip(raw.workspace || raw.project || '零散会话', 24);
+      const evidence = normalizeEvidence(raw.evidence);
+      const evidenceMissing = state === 'done' && !evidence;
       items.push({
         id,
         file,
@@ -147,6 +171,9 @@ function readStationSessions(opts = {}) {
           ? raw.activeRoles.map((r) => clip(r, 16)).filter(Boolean).slice(0, 8)
           : [],
         summary: clip(raw.summary || raw.statusText || '', 160),
+        evidence,
+        evidenceMissing,
+        evidenceStatus: evidence ? 'provided' : (evidenceMissing ? 'missing' : 'none'),
         ruledOut: clip(raw.ruledOut || '', 160),
         assumptions: clip(raw.assumptions || '', 140),
         nextAction: clip(raw.nextAction || '', 120),
@@ -425,7 +452,8 @@ function scanWorkspaceToolsIndex(projectDir) {
 }
 
 /**
- * 一键生成发给任意小会话的「轻量接入 + 按需动态装配 + 五条高效协作护栏」指令
+ * 一键生成发给任意小会话的极简接入卡：
+ * 用 5 条硬规则替代长篇说教，接入必带“开工闸门”和“完工实证”，整体字数反而更短。
  */
 function buildPhoneCardPrompt(opts = {}) {
   const inboxDir = ensureStationInbox(opts);
@@ -441,40 +469,53 @@ function buildPhoneCardPrompt(opts = {}) {
   const projectDir = opts.projectDir || (targetWs && targetWs.projectDir) || '';
   const wsName = clip(opts.workspaceName || (targetWs && targetWs.name) || '当前项目简称', 24);
   const { skills, scripts } = scanWorkspaceToolsIndex(projectDir);
-  const toolLines = [];
-  if (skills.length) toolLines.push(`   现有技能(.agents/skills)：${skills.join(' / ')}`);
-  if (scripts.length) toolLines.push(`   现有脚本(tools/)：${scripts.join(' / ')}`);
-
-  return [
-    '【小鲸鱼桌面总台 · 新会话接入指令（轻量优先 · 按需装配）】',
-    '你已接入我的桌面小鲸鱼总台，请遵循 5 条极轻高效协作原则：',
-    '1. 按需动态装配：普通小任务直接单兵闭环（mode="light"），不加载无关助理；只有复杂任务才按需挑 1~2 位必要角色加载（mode="team"，填入 activeRoles）。',
-    `   角色目录（按需再读详情）：${rosterIndex}`,
-    '2. 大活先验前提：开工前若有未证实的关键假设，先用最低成本验证真假或标为 waiting 找我确认，禁止顺着猜测闷头白干。',
-    '3. 只传文件指针 + 锁清边界：长文档/日志一律落盘只传 artifactPath 指针，不把全文塞进对话；并行干活时只改本任务边界内文件，高风险改动必须等我明确拍板。',
-    '4. 先查现成工具再动手：若目录已有现成脚本/技能优先复用，别重复造轮子；新写脚本若复用 ≥2 次，收尾提醒归档入库。',
-    ...toolLines,
-    '5. 极简报平安 + 留排除法快照：仅在 ① 开始干活(running) ② 卡住/前提待确认(waiting/blocked) ③ 收工或上下文近 70% 需交棒(done) 时，写入本机文件（务必写清 ruledOut 已排除死路，防后续会话重复踩坑）：',
-    `- 上报文件：${filePath}`,
+  const toolBits = [];
+  if (skills.length) toolBits.push(`技能 ${skills.join('/')}`);
+  if (scripts.length) toolBits.push(`脚本 ${scripts.join('/')}`);
+  const rawToolLine = toolBits.length ? `   现成工具：${toolBits.join('；')}` : '';
+  const schema = {
+    sessionId,
+    workspace: wsName,
+    agent: '你的名称',
+    title: '任务短标题',
+    state: 'running|waiting|blocked|done',
+    mode: 'light|team',
+    activeRoles: [],
+    summary: '结论/进展/卡点',
+    evidence: '实测结果/截图位置/关键改动/来源依据',
+    ruledOut: '已排除死路',
+    assumptions: '未核实前提',
+    nextAction: '下一步/需拍板',
+    artifactPath: '产出或目录指针',
+    updatedAt: 'ISO时间',
+  };
+  const assemble = (toolLine, compactSchema) => [
+    '【小鲸鱼总台 · 新会话接入卡】',
+    '接入后照 5 条硬规则执行：',
+    '1. 按需装配：小任务单兵（mode="light"）；复杂任务才选 1~2 个必要角色（mode="team"，activeRoles 填角色名）。',
+    `   角色：${rosterIndex}`,
+    '2. 开工闸门：team 等复杂任务，或需求不清/成本高时，禁止直接动手。先问我 3~5 个关键问题，再用自己的话复述目标、边界（含不做项）和验收标准；我点头才开工。关键假设未证实，先低成本核实或报 waiting。',
+    '3. 边界与复用：只改边界内文件，高风险先问；长文/日志落盘只传指针。先查已有技能/脚本，能复用不重造；新工具复用 ≥2 次收尾归档。',
+    ...(toolLine ? [toolLine] : []),
+    '4. 人话+实证：summary 写结论/进展/卡点，不贴日志；evidence 写实测结果、截图位置、关键改动或来源依据，未验证明说。',
+    '5. 上报：开工(running)、卡住/待确认(waiting/blocked)、完工或上下文近70%交棒(done)时更新同一个 JSON；收工必须带 evidence，否则不算完工。',
+    `文件：${filePath}`,
     '```json',
-    JSON.stringify({
-      sessionId,
-      workspace: wsName,
-      agent: '你的名字或工具名',
-      title: '当前这件事的简短标题',
-      state: 'running | waiting | blocked | done',
-      mode: 'light | team',
-      activeRoles: [],
-      summary: '一句话说明当前结论/进展/卡点（人话，不贴日志）',
-      ruledOut: '已试过不通的方案或已确认无需重查的范围（没有可留空）',
-      assumptions: '尚未证实、需要核验的关键前提（没有可留空）',
-      nextAction: '需要我拍板或下一步做什么',
-      artifactPath: '主要产出文件路径或工作目录指针',
-      updatedAt: 'ISO时间戳',
-    }, null, 2),
+    compactSchema ? JSON.stringify(schema) : JSON.stringify(schema, null, 2),
     '```',
-    '收到后回复一句“已轻量接入桌面总台”，然后按任务轻重直接开工即可。',
+    '收到回复“已接入”，按规则开工。',
   ].join('\n');
+
+  // 硬预算：现成工具目录再长也只占剩余额度，超出用省略号截断；必要时压缩 JSON 排版。
+  let toolLine = rawToolLine;
+  let text = assemble(toolLine, false);
+  if (text.length > PHONE_CARD_MAX_CHARS) {
+    const keep = toolLine.length - (text.length - PHONE_CARD_MAX_CHARS) - 1;
+    toolLine = keep >= 28 ? `${toolLine.slice(0, keep)}…` : '';
+    text = assemble(toolLine, false);
+    if (text.length > PHONE_CARD_MAX_CHARS) text = assemble(toolLine, true);
+  }
+  return text;
 }
 
 /**
@@ -487,6 +528,7 @@ function buildRelayCardPrompt(session = {}) {
   const summary = clip(session.summary || '（无摘要）', 180);
   const ruledOut = clip(session.ruledOut || '', 180);
   const assumptions = clip(session.assumptions || '', 140);
+  const evidence = normalizeEvidence(session.evidence);
   const next = clip(session.nextAction || '请基于以上结果继续推进下一步', 120);
   const artifact = clip(session.artifactPath || '', 220);
   const lines = [
@@ -495,12 +537,31 @@ function buildRelayCardPrompt(session = {}) {
     `- 任务主题：${title}`,
     `- 上一步结论：${summary}`,
   ];
+  if (evidence) lines.push(`- 上一步实证（仅作线索，关键处请复核）：${evidence}`);
   if (ruledOut) lines.push(`- 已排除的死路 / 勿重复尝试：${ruledOut}`);
   if (assumptions) lines.push(`- 尚未核验的前提假设（动手前请先确认）：${assumptions}`);
   if (artifact) lines.push(`- 产出/目录指针（按需读取，无需贴全文）：${artifact}`);
   lines.push(`- 接力目标与边界：${next}`);
   lines.push('请先跳过已排除的死路，若有未核验前提先低成本确认，再直接接着往下推进。');
   return lines.join('\n');
+}
+
+/**
+ * 一键生成「独立审查卡」：只带目标、产出指针和红队审查要求。
+ * 刻意不携带执行过程、自评摘要、状态与路由等噪声，避免新窗口被原执行上下文带偏。
+ */
+function buildReviewCardPrompt(session = {}) {
+  const goal = clip(session.title || '未命名任务', 60);
+  const artifact = clip(session.artifactPath || '', 220);
+  const artifactLine = artifact || '（未提供产出指针：请先向产出方索取具体文件或目录，不要猜测）';
+  return [
+    '【小鲸鱼总台 · 独立审查卡（只读红队）】',
+    '你是独立审查者，没参与执行，也不要读取原执行会话历史。只按下面的目标和产出挑错，不沿用产出方的自评结论。',
+    `- 目标：${goal}`,
+    `- 产出指针：${artifactLine}`,
+    '先别改文件。请先挑错，不许先夸或讨好；只报有依据的问题，并按严重度从高到低排序。每条写明：级别（阻断/重要/建议）、证据（文件:行、复现步骤或命令输出）、影响、最小修复建议。',
+    '没有实证的只标“待验证”，禁止编造；不确定就明说；没发现实质问题也要说明查了什么、还有什么没覆盖。产出缺失或打不开就停下明说，别靠猜。',
+  ].join('\n');
 }
 
 const CUSTOMIZE_DIMENSIONS = [
@@ -595,6 +656,7 @@ module.exports = {
   DEFAULT_STATION_DIR,
   WORKSPACE_COLORS,
   CUSTOMIZE_DIMENSIONS,
+  PHONE_CARD_MAX_CHARS,
   getStationDir,
   getInboxDir,
   ensureStationInbox,
@@ -608,7 +670,9 @@ module.exports = {
   readMultiWorkerStatsFull,
   readHubSummary,
   scanWorkspaceToolsIndex,
+  normalizeEvidence,
   buildPhoneCardPrompt,
   buildRelayCardPrompt,
+  buildReviewCardPrompt,
   buildCustomizePrompt,
 };

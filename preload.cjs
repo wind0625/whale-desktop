@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('whale', {
   openHistoryDetail: (day, workspaceId) => ipcRenderer.invoke('brief:open-history', day, workspaceId),
   getPhoneCard: (opts) => ipcRenderer.invoke('hub:phone-card', opts),
   getRelayCard: (session) => ipcRenderer.invoke('hub:relay-card', session),
+  getReviewCard: (session) => ipcRenderer.invoke('hub:review-card', session),
   getCustomizeGuide: () => ipcRenderer.invoke('hub:customize-guide'),
   addWorkspace: () => ipcRenderer.invoke('hub:add-workspace'),
   dismissSession: (target) => ipcRenderer.invoke('hub:dismiss-session', target),
