@@ -36,6 +36,7 @@
 
 ## 配套文档与技能分发
 
+- **AI 实战协作技巧沉淀手册**：见 [docs/ai-tips-handbook.md](docs/ai-tips-handbook.md)（按开工→推进→验收→沉淀→成本→安全全流程提炼的一线高频实操共识）。
 - **多会话高效协作与避坑守则**：见 [docs/multi-agent-playbook.md](docs/multi-agent-playbook.md)（轻量按需装配、大活先验前提、接力带已排除死路、并行边界锁定与工具目录复用）。
 - **更新记录**：见 [CHANGELOG.md](CHANGELOG.md)。
 - **自由定制指南**：见 [docs/customization-guide.md](docs/customization-guide.md)（右键即可一键打开本机配置与预设目录，支持自定义助理人数、风控阈值与快捷口令模板）。
