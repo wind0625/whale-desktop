@@ -24,6 +24,7 @@ let blurTopTimer = null;
 let lastIgnoreMouse = null;
 let hitRegions = [];
 let hitPollTimer = null;
+let nativeDialogDepth = 0;
 
 const DEFAULT_PRESET = (usage.readLocalConfig && usage.readLocalConfig().preset) || usage.DEFAULT_PRESET_ID || 'whale-general';
 let settings = { muted: false, pinned: true, side: 'right', boardScale: 'normal', preset: DEFAULT_PRESET, customMascot: '', x: null, y: null };
@@ -115,6 +116,10 @@ function pushSettings() {
 
 function applyAlwaysOnTop(pinned, forceRaise = false) {
   if (!win || win.isDestroyed()) return;
+  if (nativeDialogDepth > 0) {
+    win.setAlwaysOnTop(false);
+    return;
+  }
   if (pinned) {
     win.setAlwaysOnTop(true, 'screen-saver', 1);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -126,10 +131,25 @@ function applyAlwaysOnTop(pinned, forceRaise = false) {
   }
 }
 
+async function runWithNativeDialog(fn) {
+  nativeDialogDepth += 1;
+  if (win && !win.isDestroyed()) win.setAlwaysOnTop(false);
+  if (win && !win.isDestroyed()) win.webContents.send('dialog:active', true);
+  try {
+    return await fn();
+  } finally {
+    nativeDialogDepth = Math.max(0, nativeDialogDepth - 1);
+    if (nativeDialogDepth === 0 && win && !win.isDestroyed()) {
+      applyAlwaysOnTop(settings.pinned, true);
+      win.webContents.send('dialog:active', false);
+    }
+  }
+}
+
 function startTopKeepAlive() {
   clearInterval(topKeepAliveTimer);
   topKeepAliveTimer = setInterval(() => {
-    if (!win || win.isDestroyed() || !settings.pinned || !win.isVisible() || dragOrigin) return;
+    if (!win || win.isDestroyed() || !settings.pinned || !win.isVisible() || dragOrigin || nativeDialogDepth > 0) return;
     applyAlwaysOnTop(true, true);
   }, 3000);
 }
@@ -144,7 +164,7 @@ function applyIgnoreMouse(ignore) {
 }
 
 function evaluateCursorHit() {
-  if (!win || win.isDestroyed() || !win.isVisible()) return;
+  if (!win || win.isDestroyed() || !win.isVisible() || nativeDialogDepth > 0) return;
   if (dragOrigin) {
     applyIgnoreMouse(false);
     return;
@@ -187,10 +207,37 @@ function bottomRightBounds() {
   return hitTest.computeBottomRightBounds(screen.getPrimaryDisplay().workArea, WIN_W, WIN_H, EDGE_MARGIN);
 }
 
+function isWhaleOnAnyDisplay(bounds, side) {
+  try {
+    const c = hitTest.computeWhaleCenter(bounds, side, WIN_W, WIN_H, EDGE_MARGIN);
+    return screen.getAllDisplays().some(({ bounds: db }) => (
+      c.x >= db.x - 70 &&
+      c.x <= db.x + db.width + 70 &&
+      c.y >= db.y - 70 &&
+      c.y <= db.y + db.height + 70
+    ));
+  } catch {
+    return true;
+  }
+}
+
+function rescueIfOffScreen() {
+  if (!win || win.isDestroyed()) return false;
+  const b = win.getBounds();
+  if (!isWhaleOnAnyDisplay(b, settings.side)) {
+    resetToBottomRight();
+    return true;
+  }
+  return false;
+}
+
 function initialBounds() {
   const sz = curSize();
   if (Number.isFinite(settings.x) && Number.isFinite(settings.y)) {
-    return { x: Math.round(settings.x), y: Math.round(settings.y), width: sz.w, height: sz.h };
+    const candidate = { x: Math.round(settings.x), y: Math.round(settings.y), width: sz.w, height: sz.h };
+    if (isWhaleOnAnyDisplay(candidate, settings.side)) {
+      return candidate;
+    }
   }
   settings.side = 'right';
   return bottomRightBounds();
@@ -361,7 +408,11 @@ function buildMenu() {
     },
     {
       label: '立即刷新',
-      click: () => { resetToBottomRight(); refreshAndPush(); },
+      click: () => { refreshAndPush(); },
+    },
+    {
+      label: '归位到右下角',
+      click: () => { resetToBottomRight(); },
     },
     { type: 'separator' },
     {
@@ -404,11 +455,11 @@ function buildMenu() {
           label: '选择本地图片替换（PNG / WebP / GIF）…',
           click: async () => {
             try {
-              const res = await dialog.showOpenDialog(win || undefined, {
+              const res = await runWithNativeDialog(() => dialog.showOpenDialog(win || undefined, {
                 title: '选择主控卡通形象贴图',
                 properties: ['openFile'],
                 filters: [{ name: '图片', extensions: ['png', 'webp', 'gif', 'jpg', 'jpeg'] }],
-              });
+              }));
               if (!res || res.canceled || !res.filePaths || !res.filePaths[0]) return;
               settings.customMascot = res.filePaths[0];
               writeSettingsNow();
@@ -522,10 +573,10 @@ function updateTrayMenu() {
 
 async function pickAndAddWorkspace() {
   try {
-    const res = await dialog.showOpenDialog(win || undefined, {
+    const res = await runWithNativeDialog(() => dialog.showOpenDialog(win || undefined, {
       title: '选择要加入总台的项目工作区目录',
       properties: ['openDirectory'],
-    });
+    }));
     if (!res || res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: false, canceled: true };
     const added = hub.addWorkspaceToConfig(res.filePaths[0]);
     if (added && added.ok) {
@@ -639,22 +690,28 @@ ipcMain.handle('workstation:get', () => {
 ipcMain.handle('board:get', async (_event, opts) => {
   try {
     const force = Boolean(opts && opts.force);
+    const workspaceId = (opts && typeof opts.workspaceId === 'string') ? opts.workspaceId : 'all';
+    const allWs = hub.listWorkspaces();
+    const targetWs = (workspaceId !== 'all' ? allWs.find((w) => w.id === workspaceId) : null) || allWs[0] || {};
+    const targetProjectDir = targetWs.projectDir || undefined;
+    const targetReleasePath = targetWs.worktreeRoot ? path.join(targetWs.worktreeRoot, '_release-manifest.json') : undefined;
+
     const [snap, sessionsBySlot, dailyBrief] = await Promise.all([
       usage.getSnapshot({ preset: settings.preset }),
-      usage.readWorkerSessions(undefined, { force }),
-      usage.readDailyBrief(undefined, { force }),
+      usage.readWorkerSessions(targetProjectDir, { force }),
+      usage.readDailyBrief(targetProjectDir, { force }),
     ]);
     const hubSummary = hub.readHubSummary({ preset: settings.preset, force });
-    const workstation = hub.readMultiWorkstationState();
+    const workstation = hub.readMultiWorkstationState({ workspaceId });
     const latestEvent = hub.readMultiLatestEvent();
     const localCfg = usage.readLocalConfig();
     const workbench = {
       decisions: hubSummary.decisions,
       tasks: hubSummary.tasks,
     };
-    const fullStats = hub.readMultiWorkerStatsFull();
+    const fullStats = hub.readMultiWorkerStatsFull({ workspaceId });
     const personas = usage.readPersonas(undefined, { preset: settings.preset });
-    const releaseManifest = usage.readReleaseManifest();
+    const releaseManifest = usage.readReleaseManifest(targetReleasePath);
     const runtimeConfig = usage.getRuntimeConfig();
     return {
       ...snap,
@@ -712,21 +769,75 @@ ipcMain.handle('hub:customize-guide', () => {
 
 ipcMain.handle('hub:add-workspace', () => pickAndAddWorkspace());
 
+ipcMain.handle('hub:dismiss-session', (_event, target) => {
+  const res = hub.dismissStationSessions(target || {});
+  if (res && res.ok) refreshAndPush();
+  return res;
+});
+
+ipcMain.handle('hub:workspace-menu', (_event, wsInfo) => {
+  if (!win || win.isDestroyed() || !wsInfo || typeof wsInfo !== 'object') return false;
+  const allWs = hub.listWorkspaces();
+  const target = allWs.find((w) => w.id === wsInfo.id) || allWs[0];
+  if (!target) return false;
+  const canRemove = allWs.length > 1 && wsInfo.id !== 'all';
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `打开「${target.name}」工作区目录`,
+      click: () => {
+        try {
+          if (fs.existsSync(target.projectDir)) shell.openPath(target.projectDir);
+          else if (fs.existsSync(target.worktreeRoot)) shell.openPath(target.worktreeRoot);
+        } catch {}
+      },
+    },
+    {
+      label: `复制「${target.name}」新会话接入指令`,
+      click: () => {
+        try {
+          const text = hub.buildPhoneCardPrompt({ preset: settings.preset }).replace('当前项目简称', target.name);
+          clipboard.writeText(text);
+        } catch {}
+      },
+    },
+    { type: 'separator' },
+    {
+      label: '从总台移除该工作区（不删本地文件）',
+      enabled: canRemove,
+      click: () => {
+        const res = hub.removeWorkspaceFromConfig(target.id);
+        if (res && res.ok) {
+          refreshAndPush();
+          if (win && !win.isDestroyed()) win.webContents.send('workspace:removed', target.id);
+        }
+      },
+    },
+  ]);
+  menu.popup({ window: win });
+  return true;
+});
+
 ipcMain.handle('hub:open-path', async (_event, targetPath) => {
   try {
     if (!targetPath || typeof targetPath !== 'string') return { ok: false };
     const resolved = path.resolve(targetPath);
     if (!fs.existsSync(resolved)) return { ok: false };
-    await shell.openPath(resolved);
+    const st = fs.statSync(resolved);
+    if (st.isDirectory()) {
+      await shell.openPath(resolved);
+    } else {
+      // 安全护栏：对任何文件仅在资源管理器中定位高亮，绝不直接调用 openPath 执行可执行脚本/程序
+      shell.showItemInFolder(resolved);
+    }
     return { ok: true };
   } catch {
     return { ok: false };
   }
 });
 
-ipcMain.handle('brief:open-history', async (_event, day) => {
+ipcMain.handle('brief:open-history', async (_event, day, workspaceId) => {
   try {
-    const filePath = await historyArchive.generateHistoryHtml(day, { preset: settings.preset });
+    const filePath = await historyArchive.generateHistoryHtml(day, { preset: settings.preset, workspaceId });
     await shell.openPath(filePath);
     return { ok: true, path: filePath };
   } catch (err) {
@@ -852,8 +963,8 @@ if (!gotLock) {
     hub.ensureStationInbox();
     createWindow();
     createTray();
-    screen.on('display-metrics-changed', () => evaluateCursorHit());
-    screen.on('display-removed', () => evaluateCursorHit());
+    screen.on('display-metrics-changed', () => { rescueIfOffScreen(); evaluateCursorHit(); });
+    screen.on('display-removed', () => { rescueIfOffScreen(); evaluateCursorHit(); });
   });
 
   app.on('before-quit', () => {

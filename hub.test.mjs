@@ -144,6 +144,80 @@ test('多工作区聚合: 工位状态、最新事件与交付统计跨工作区
     const stats = hub.readMultiWorkerStatsFull({ localConfig });
     assert.equal(stats.lead.done, 3);
     assert.equal(stats.workers['slot-1'].done, 5);
+
+    const statsOnlyA = hub.readMultiWorkerStatsFull({ localConfig, workspaceId: 'a' });
+    assert.equal(statsOnlyA.lead.done, 1);
+    assert.equal(statsOnlyA.workers['slot-1'].done, 2);
+
+    const stOnlyB = hub.readMultiWorkstationState({ localConfig, workspaceId: 'b' });
+    assert.equal(stOnlyB.activeCount, 1);
+    assert.equal(stOnlyB.occupied[0].workspaceName, 'B项目');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('会话生命周期与安全护栏: 超时转 stale、超大文件跳过、单条与批量清理、工作区安全移除', () => {
+  const dir = makeTmpDir();
+  try {
+    const inbox = path.join(dir, 'inbox');
+    fs.mkdirSync(inbox, { recursive: true });
+    const nowMs = Date.now();
+
+    // running 超过 45 分钟自动识别为 stale
+    fs.writeFileSync(path.join(inbox, 's-stale.json'), JSON.stringify({
+      sessionId: 's-stale', workspace: 'A', title: '久未心跳', state: 'running',
+      updatedAt: new Date(nowMs - 50 * 60 * 1000).toISOString(),
+    }));
+    fs.writeFileSync(path.join(inbox, 's-done.json'), JSON.stringify({
+      sessionId: 's-done', workspace: 'A', title: '已完成', state: 'done',
+      updatedAt: new Date(nowMs - 2000).toISOString(),
+    }));
+    fs.writeFileSync(path.join(inbox, 's-active.json'), JSON.stringify({
+      sessionId: 's-active', workspace: 'A', title: '正在跑', state: 'running',
+      updatedAt: new Date(nowMs - 1000).toISOString(),
+    }));
+    // >64KB 超大文件应被安全忽略
+    fs.writeFileSync(path.join(inbox, 's-huge.json'), JSON.stringify({
+      sessionId: 's-huge', summary: 'x'.repeat(70000),
+    }));
+
+    const list1 = hub.readStationSessions({ stationDir: dir, nowMs });
+    assert.equal(list1.length, 3);
+    assert.equal(list1.find((s) => s.id === 's-stale').state, 'stale');
+
+    // 批量清理已完工与久未更新会话，仅保留正在跑的会话
+    const cleared = hub.dismissStationSessions({ mode: 'done_or_stale' }, { stationDir: dir, nowMs });
+    assert.equal(cleared.ok, true);
+    assert.equal(cleared.removed, 2);
+
+    const list2 = hub.readStationSessions({ stationDir: dir, nowMs });
+    assert.equal(list2.length, 1);
+    assert.equal(list2[0].id, 's-active');
+
+    // 单条移除
+    const single = hub.dismissStationSessions({ id: 's-active' }, { stationDir: dir });
+    assert.equal(single.removed, 1);
+    assert.equal(hub.readStationSessions({ stationDir: dir, nowMs }).length, 0);
+
+    // 工作区安全移除（至少保留 1 个）
+    const cfgPath = path.join(dir, 'whale-config.json');
+    hub.addWorkspaceToConfig(dir, { configPath: cfgPath });
+    const subB = path.join(dir, 'subB');
+    fs.mkdirSync(subB, { recursive: true });
+    const addedB = hub.addWorkspaceToConfig(subB, { configPath: cfgPath });
+    assert.equal(addedB.ok, true);
+
+    const afterAdd = hub.listWorkspaces({ configPath: cfgPath });
+    assert.equal(afterAdd.length, 2);
+
+    const rmRes = hub.removeWorkspaceFromConfig(addedB.workspace.id, { configPath: cfgPath });
+    assert.equal(rmRes.ok, true);
+    assert.equal(rmRes.workspaces.length, 1);
+
+    // 仅剩 1 个工作区时拒绝移除
+    const rmLast = hub.removeWorkspaceFromConfig(rmRes.workspaces[0].id, { configPath: cfgPath });
+    assert.equal(rmLast.ok, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

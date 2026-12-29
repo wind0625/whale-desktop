@@ -20,7 +20,7 @@
               <span id="sbDecDot" class="sb-tab-dot hidden">0</span>
             </button>
             <button id="tabRelease" class="sb-tab" type="button" role="tab">
-              <span>发版单</span>
+              <span id="tabReleaseLabel">验收单</span>
               <span id="sbRelDot" class="sb-tab-dot rel hidden">0</span>
             </button>
             <button id="tabBrief" class="sb-tab" type="button" role="tab">战报</button>
@@ -46,12 +46,22 @@
           </div>
         </div>
 
-        <!-- 标签 1：已接入外部会话 + 分工均衡条 + 主控 + 小助手卡片 -->
+        <!-- 标签 1：首次上手轻引导 + 已接入外部会话 + 分工均衡条 + 主控 + 小助手卡片 -->
         <div id="paneWorkers" class="sb-body">
+          <div id="sbOnboardBox" class="onboard-box hidden">
+            <div class="onboard-hd">
+              <span>✦ 两步开启你的 AI 协作总台</span>
+              <button id="btnDismissOnboard" class="onboard-close" type="button" title="不再显示此提示">×</button>
+            </div>
+            <div class="onboard-txt">① 点上方 <b>+ 工作区</b> 挂载项目目录（右键胶囊可打开或移除）；② 打开任意 AI 窗口点 <b>+ 接入会话</b> 粘贴指令，进度与卡点就会自动汇总到这里。</div>
+          </div>
           <div id="sbStationSec" class="sb-sec hidden">
             <div class="sb-sec-hd">
               <span>已接入的外部会话</span>
-              <span id="sbStationBadge" class="sb-badge">0</span>
+              <div class="st-hd-right">
+                <button id="btnClearDoneSessions" class="st-clear-btn hidden" type="button" title="一键清理已完工或久未更新的会话卡片">清理已完</button>
+                <span id="sbStationBadge" class="sb-badge">0</span>
+              </div>
             </div>
             <div id="sbStationList" class="sb-list"></div>
           </div>
@@ -92,7 +102,7 @@
               <div id="relStatusTitle" class="rel-status-title">检查发版单中…</div>
               <div id="relStatusSub" class="rel-status-sub">--</div>
             </div>
-            <button id="btnCopyRelease" class="rel-copy-btn" type="button" title="复制发版确认口令给星星">复制发版口令</button>
+            <button id="btnCopyRelease" class="rel-copy-btn" type="button" title="一键复制确认口令发给主控">复制确认口令</button>
           </div>
 
           <div class="sb-sec">
@@ -121,12 +131,12 @@
               <div id="bfDoneSub" class="brief-kpi-sub"></div>
             </div>
             <div id="bfAheadCard" class="brief-kpi">
-              <div class="brief-kpi-label">待发正式</div>
+              <div id="bfAheadLabel" class="brief-kpi-label">待发正式</div>
               <div id="bfAhead" class="brief-kpi-val">-- 项</div>
               <div id="bfAheadSub" class="brief-kpi-sub"></div>
             </div>
             <div class="brief-kpi">
-              <div class="brief-kpi-label">今日花费</div>
+              <div id="bfCostLabel" class="brief-kpi-label">今日花费</div>
               <div id="bfCost" class="brief-kpi-val">$--</div>
             </div>
           </div>
@@ -193,15 +203,15 @@
             </svg>
 
             <div id="frontQuota" class="bubble-content">
-              <div class="b-title">OpenCode Go</div>
+              <div id="frontQuotaTitle" class="b-title">协作总台</div>
               <div id="quotaLine" class="b-quota">
-                <span id="q5h">5h --</span>
+                <span id="q5h">进行中 0</span>
                 <span class="sep">·</span>
-                <span id="qWeek">周 --</span>
+                <span id="qWeek">待处理 0</span>
                 <span class="sep">·</span>
-                <span id="qMonth">月 --</span>
+                <span id="qMonth">小助手 6</span>
               </div>
-              <div id="billLine" class="b-sub">今日已用 $-- (UTC)</div>
+              <div id="billLine" class="b-sub">本地协作模式 · 已就绪</div>
               <div class="b-dots" aria-hidden="true">
                 <span class="b-dot active"></span>
                 <span class="b-dot"></span>

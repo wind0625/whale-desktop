@@ -1,14 +1,20 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const usage = require('./usage.cjs');
+const hub = require('./hub.cjs');
 
-const LOCAL_CFG = usage.readLocalConfig();
-const WORKTREE_ROOT = process.env.WHALE_WORKTREE_ROOT || LOCAL_CFG.worktreeRoot || path.resolve(__dirname, '..', 'workspace');
-const PROJECT_DIR = process.env.WHALE_PROJECT_DIR || LOCAL_CFG.projectDir || path.join(WORKTREE_ROOT, 'lead');
-const OUT_DIR = path.join(WORKTREE_ROOT, '_history-briefs');
+function resolveTargetWorkspaces(opts = {}) {
+  const list = hub.listWorkspaces(opts);
+  if (opts.workspaceId && opts.workspaceId !== 'all') {
+    const found = list.find((w) => w.id === opts.workspaceId);
+    if (found) return [found];
+  }
+  return list;
+}
 
 const DEFAULT_ROLE_META = {
   lead: { name: '鲸鲸', role: '调度管家', color: '#2563eb', bg: '#eff6ff' },
@@ -139,42 +145,48 @@ function readGitCommits(projectDir, focusDay) {
 }
 
 function collectDeliveriesByDay(focusDay, opts = {}) {
-  const stats = readJsonSafe(path.join(WORKTREE_ROOT, '_worker-stats.json')) || {};
+  const targets = resolveTargetWorkspaces(opts);
+  const multi = targets.length > 1;
   const roleMeta = loadRoleMeta(opts.preset);
   const list = [];
 
-  function pushItems(roleKey, entry) {
-    if (!entry || !Array.isArray(entry.items)) return;
-    const meta = roleMeta[roleKey] || { name: roleKey, role: '', color: '#2563eb', bg: '#eff6ff' };
-    for (const it of entry.items) {
-      if (!it) continue;
-      const day = (typeof it === 'object' && it.day) ? String(it.day) : '未标日期';
-      const text = (typeof it === 'string' ? it : String(it.text || '')).trim();
-      if (!text) continue;
-      if (focusDay && focusDay !== 'all' && day !== focusDay) continue;
-      list.push({ day, roleKey, name: meta.name, role: meta.role, color: meta.color, bg: meta.bg, text });
-    }
+  for (const ws of targets) {
+    const stats = readJsonSafe(path.join(ws.worktreeRoot, '_worker-stats.json')) || {};
+    const pushItems = (roleKey, entry) => {
+      if (!entry || !Array.isArray(entry.items)) return;
+      const meta = roleMeta[roleKey] || { name: roleKey, role: '', color: '#2563eb', bg: '#eff6ff' };
+      for (const it of entry.items) {
+        if (!it) continue;
+        const day = (typeof it === 'object' && it.day) ? String(it.day) : '未标日期';
+        const rawText = (typeof it === 'string' ? it : String(it.text || '')).trim();
+        if (!rawText) continue;
+        if (focusDay && focusDay !== 'all' && day !== focusDay) continue;
+        const text = multi ? `[${ws.name}] ${rawText}` : rawText;
+        list.push({ day, roleKey, name: meta.name, role: meta.role, color: meta.color, bg: meta.bg, text });
+      }
+    };
+    pushItems('lead', stats.lead);
+    const workers = stats.workers || {};
+    for (const key of Object.keys(workers)) pushItems(key, workers[key]);
   }
-
-  pushItems('lead', stats.lead);
-  const workers = stats.workers || {};
-  for (const key of Object.keys(workers)) pushItems(key, workers[key]);
   list.sort((a, b) => b.day.localeCompare(a.day));
   return list;
 }
 
 async function generateHistoryHtml(focusDay, opts = {}) {
   const safeDay = (focusDay && /^\d{4}-\d{2}-\d{2}$/.test(focusDay)) ? focusDay : 'all';
-  const [deliveries, commits] = await Promise.all([
-    Promise.resolve(collectDeliveriesByDay(safeDay, opts)),
-    readGitCommits(PROJECT_DIR, safeDay),
-  ]);
-  const allDocs = collectDocsHistory(PROJECT_DIR);
+  const targets = resolveTargetWorkspaces(opts);
+  const primary = targets[0] || { worktreeRoot: path.join(os.homedir(), '.whale-desktop'), projectDir: __dirname, name: '工作区' };
+  const deliveries = collectDeliveriesByDay(safeDay, opts);
+  const commitBatches = await Promise.all(targets.map((w) => (fs.existsSync(w.projectDir) ? readGitCommits(w.projectDir, safeDay) : Promise.resolve([]))));
+  const commits = commitBatches.flat().slice(0, 120);
+  const allDocs = targets.flatMap((w) => (fs.existsSync(w.projectDir) ? collectDocsHistory(w.projectDir) : [])).slice(0, 140);
   const docs = safeDay === 'all'
     ? allDocs
     : allDocs.filter((d) => d.day === safeDay).concat(allDocs.filter((d) => d.day !== safeDay).slice(0, 20));
 
-  const titleText = safeDay === 'all' ? '项目历史交付与档案中心' : `历史交付详情 · ${safeDay}`;
+  const wsSuffix = targets.length === 1 ? ` · ${primary.name}` : ` · ${targets.length} 个工作区汇总`;
+  const titleText = (safeDay === 'all' ? '项目历史交付与档案中心' : `历史交付详情 · ${safeDay}`) + wsSuffix;
   const payload = JSON.stringify({ focusDay: safeDay, deliveries, docs, commits }).replace(/</g, '\\u003c');
 
   const html = `<!doctype html>
@@ -293,9 +305,12 @@ render();
 </body>
 </html>`;
 
-  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const outBase = fs.existsSync(primary.worktreeRoot)
+    ? path.join(primary.worktreeRoot, '_history-briefs')
+    : path.join(os.homedir(), '.whale-desktop', 'history-briefs');
+  fs.mkdirSync(outBase, { recursive: true });
   const fileName = safeDay === 'all' ? '历史档案中心.html' : `历史交付详情-${safeDay}.html`;
-  const outPath = path.join(OUT_DIR, fileName);
+  const outPath = path.join(outBase, fileName);
   fs.writeFileSync(outPath, html, 'utf8');
   return outPath;
 }

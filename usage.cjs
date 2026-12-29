@@ -808,7 +808,8 @@ function readWorkerStatsFull(statsPath, opts = {}) {
   }
 }
 
-let sessionsCache = { at: 0, bySlot: {} };
+let sessionsCache = { at: 0, cwd: '', bySlot: {} };
+let opencodeUnavailableUntil = 0;
 
 /** 清洗会话标题：去掉过长路径前缀，限制长度让人一眼看懂在改什么 */
 function cleanSessionTitle(rawTitle) {
@@ -824,10 +825,16 @@ function cleanSessionTitle(rawTitle) {
  */
 function readWorkerSessions(projectDir, opts = {}) {
   const now = Date.now();
-  if (!opts.force && now - sessionsCache.at < 20000) {
+  const cwd = projectDir || opts.projectDir || process.env.WHALE_PROJECT_DIR || DEFAULT_PROJECT_DIR;
+  if (!cwd || !fs.existsSync(cwd)) {
+    return Promise.resolve({});
+  }
+  if (!opts.force && now < opencodeUnavailableUntil) {
+    return Promise.resolve({});
+  }
+  if (!opts.force && sessionsCache.cwd === cwd && now - sessionsCache.at < 20000) {
     return Promise.resolve(sessionsCache.bySlot);
   }
-  const cwd = projectDir || opts.projectDir || process.env.WHALE_PROJECT_DIR || DEFAULT_PROJECT_DIR;
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
     const file = isWin ? 'cmd.exe' : 'opencode';
@@ -839,9 +846,13 @@ function readWorkerSessions(projectDir, opts = {}) {
         file,
         args,
         { cwd, timeout: 8000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
-        (err, stdout) => {
+        (err, stdout, stderr) => {
           if (err || !stdout) {
-            resolve(sessionsCache.bySlot);
+            const errMsg = `${err && err.message ? err.message : ''} ${stderr || ''}`;
+            if (/not recognized|ENOENT|不是内部或外部命令|not found/i.test(errMsg)) {
+              opencodeUnavailableUntil = Date.now() + 5 * 60 * 1000;
+            }
+            resolve(sessionsCache.cwd === cwd ? sessionsCache.bySlot : {});
             return;
           }
           try {
@@ -888,32 +899,41 @@ function readWorkerSessions(projectDir, opts = {}) {
             for (const key of Object.keys(bySlot)) {
               for (const s of bySlot[key]) delete s._shortCrash;
             }
-            sessionsCache = { at: Date.now(), bySlot };
+            sessionsCache = { at: Date.now(), cwd, bySlot };
             resolve(bySlot);
           } catch {
-            resolve(sessionsCache.bySlot);
+            resolve(sessionsCache.cwd === cwd ? sessionsCache.bySlot : {});
           }
         },
       );
     } catch {
-      resolve(sessionsCache.bySlot);
+      resolve(sessionsCache.cwd === cwd ? sessionsCache.bySlot : {});
     }
   });
 }
 
-let briefCache = { at: 0, data: null };
+let briefCache = { at: 0, cwd: '', data: null };
 
 /**
- * 读取今日战报：今日提交亮点 + 测试站领先正式站提交数（缓存 30 秒）。
+ * 读取今日战报：今日提交亮点 + 测试站领先正式站提交数（缓存 30 秒，按工作区隔离）。
  */
 function readDailyBrief(projectDir, opts = {}) {
   const now = Date.now();
-  if (!opts.force && briefCache.data && now - briefCache.at < 30000) {
+  const cwd = projectDir || opts.projectDir || process.env.WHALE_PROJECT_DIR || DEFAULT_PROJECT_DIR;
+  const todayStr = new Date().toLocaleDateString('sv-SE');
+  if (!cwd || !fs.existsSync(cwd)) {
+    return Promise.resolve({ day: todayStr, commits: [], aheadRelease: null, aheadTotal: null });
+  }
+  if (!opts.force && briefCache.data && briefCache.cwd === cwd && now - briefCache.at < 30000) {
     return Promise.resolve(briefCache.data);
   }
-  const cwd = projectDir || opts.projectDir || process.env.WHALE_PROJECT_DIR || DEFAULT_PROJECT_DIR;
+  const hasGit = fs.existsSync(path.join(cwd, '.git')) || fs.existsSync(path.join(path.dirname(cwd), '.git'));
+  if (!hasGit) {
+    const emptyData = { day: todayStr, commits: [], aheadRelease: null, aheadTotal: null };
+    briefCache = { at: now, cwd, data: emptyData };
+    return Promise.resolve(emptyData);
+  }
   return new Promise((resolve) => {
-    const todayStr = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD 本地日期
     execFile(
       'git',
       ['log', '--no-merges', '--since', todayStr + ' 00:00:00', '--format=%h|%s', '-n', '15'],
@@ -943,7 +963,7 @@ function readDailyBrief(projectDir, opts = {}) {
               (err3, out3) => {
                 const aheadTotal = !err3 && out3 ? (parseInt(out3.trim(), 10) || 0) : aheadRelease;
                 const data = { day: todayStr, commits, aheadRelease, aheadTotal };
-                briefCache = { at: Date.now(), data };
+                briefCache = { at: Date.now(), cwd, data };
                 resolve(data);
               },
             );

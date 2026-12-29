@@ -15,7 +15,10 @@ const usage = require('./usage.cjs');
 
 const DEFAULT_STATION_DIR = path.join(os.homedir(), '.whale-desktop', 'station');
 const WORKSPACE_COLORS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#db2777', '#ea580c'];
-const VALID_STATES = new Set(['running', 'waiting', 'done', 'blocked']);
+const VALID_STATES = new Set(['running', 'waiting', 'done', 'blocked', 'stale']);
+const MAX_INBOX_FILE_BYTES = 64 * 1024;
+const AUTO_PRUNE_AGE_MS = 7 * 24 * 3600 * 1000;
+const RUNNING_STALE_MS = 45 * 60 * 1000;
 
 function clip(val, max = 140) {
   return String(val == null ? '' : val).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -95,26 +98,40 @@ function readStationSessions(opts = {}) {
   const inbox = getInboxDir(opts);
   const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
   const maxAgeMs = Number.isFinite(opts.maxAgeMs) ? opts.maxAgeMs : 72 * 3600 * 1000;
+  const staleRunMs = Number.isFinite(opts.staleRunMs) ? opts.staleRunMs : RUNNING_STALE_MS;
   const items = [];
   try {
     if (!fs.existsSync(inbox)) return [];
     const files = fs.readdirSync(inbox).filter((f) => f.endsWith('.json'));
     for (const file of files.slice(0, 80)) {
       const full = path.join(inbox, file);
+      let st;
+      try {
+        st = fs.statSync(full);
+      } catch {
+        continue;
+      }
+      if (!st.isFile() || st.size > MAX_INBOX_FILE_BYTES) continue;
+      if (nowMs - st.mtimeMs > AUTO_PRUNE_AGE_MS && opts.disableAutoPrune !== true) {
+        try { fs.unlinkSync(full); } catch {}
+        continue;
+      }
       let raw;
-      let mtimeMs = 0;
       try {
         raw = JSON.parse(usage.stripBom(fs.readFileSync(full, 'utf8')));
-        mtimeMs = fs.statSync(full).mtimeMs;
       } catch {
         continue;
       }
       if (!raw || typeof raw !== 'object') continue;
-      const updatedMs = raw.updatedAt ? (Date.parse(raw.updatedAt) || mtimeMs) : mtimeMs;
+      if (raw.dismissed === true) continue;
+      const updatedMs = raw.updatedAt ? (Date.parse(raw.updatedAt) || st.mtimeMs) : st.mtimeMs;
       if (maxAgeMs > 0 && nowMs - updatedMs > maxAgeMs) continue;
 
       const rawState = String(raw.state || 'running').toLowerCase().trim();
-      const state = VALID_STATES.has(rawState) ? rawState : 'running';
+      let state = VALID_STATES.has(rawState) ? rawState : 'running';
+      if (state === 'running' && staleRunMs > 0 && nowMs - updatedMs >= staleRunMs) {
+        state = 'stale';
+      }
       const id = clip(raw.sessionId || file.replace(/\.json$/i, ''), 48);
       const workspace = clip(raw.workspace || raw.project || '零散会话', 24);
       items.push({
@@ -139,7 +156,7 @@ function readStationSessions(opts = {}) {
     }
   } catch {}
 
-  const order = { blocked: 0, waiting: 1, running: 2, done: 3 };
+  const order = { blocked: 0, waiting: 1, running: 2, stale: 3, done: 4 };
   items.sort((a, b) => {
     const oa = order[a.state] ?? 9;
     const ob = order[b.state] ?? 9;
@@ -150,14 +167,79 @@ function readStationSessions(opts = {}) {
 }
 
 /**
- * 聚合所有启用工作区的工位忙闲状态（_wt-state.json）
+ * 归档/移除单条外部会话，或批量清理已完工/已中断会话（仅操作 inbox 目录内的合法 .json 文件）
+ */
+function dismissStationSessions(target = {}, opts = {}) {
+  const inbox = getInboxDir(opts);
+  if (!fs.existsSync(inbox)) return { ok: true, removed: 0 };
+  let removed = 0;
+  try {
+    if (target && target.mode === 'done_or_stale') {
+      const sessions = readStationSessions({ ...opts, maxAgeMs: 0 });
+      for (const s of sessions) {
+        if (s.state === 'done' || s.state === 'stale') {
+          const safeFile = path.basename(String(s.file || ''));
+          if (!safeFile.endsWith('.json')) continue;
+          try {
+            fs.unlinkSync(path.join(inbox, safeFile));
+            removed += 1;
+          } catch {}
+        }
+      }
+      return { ok: true, removed };
+    }
+    const rawName = String((target && (target.file || target.id)) || '').trim();
+    if (!rawName) return { ok: false, removed: 0 };
+    const safeFile = path.basename(rawName.endsWith('.json') ? rawName : `${rawName}.json`);
+    const full = path.join(inbox, safeFile);
+    if (fs.existsSync(full)) {
+      fs.unlinkSync(full);
+      removed = 1;
+    }
+    return { ok: true, removed };
+  } catch (err) {
+    return { ok: false, removed, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * 从 whale-config.json 移除指定工作区（仅移除总台挂载记录，绝不删除用户磁盘上的项目文件；至少保留 1 个工作区）
+ */
+function removeWorkspaceFromConfig(workspaceId, opts = {}) {
+  const id = String(workspaceId || '').trim();
+  if (!id) return { ok: false, error: '无效工作区 ID' };
+  const cfgPath = opts.configPath || path.join(__dirname, 'whale-config.json');
+  const cfg = usage.readLocalConfig(cfgPath);
+  const current = listWorkspaces({ localConfig: cfg, configPath: cfgPath });
+  if (current.length <= 1) {
+    return { ok: false, error: '至少需保留 1 个工作区' };
+  }
+  const remain = current.filter((w) => w.id !== id);
+  if (remain.length === current.length) return { ok: false, error: '未找到该工作区' };
+  cfg.workspaces = remain.map((w) => ({
+    id: w.id,
+    name: w.name,
+    color: w.color,
+    worktreeRoot: w.worktreeRoot,
+    projectDir: w.projectDir,
+    enabled: true,
+  }));
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+  return { ok: true, workspaces: remain };
+}
+
+/**
+ * 聚合启用工作区的工位忙闲状态（支持 workspaceId 精确过滤）
  */
 function readMultiWorkstationState(opts = {}) {
-  const workspaces = listWorkspaces(opts);
+  const allWs = listWorkspaces(opts);
+  const workspaces = opts.workspaceId && opts.workspaceId !== 'all'
+    ? allWs.filter((w) => w.id === opts.workspaceId)
+    : allWs;
   const occupied = [];
   let maxSlots = 6;
   let anyOk = false;
-  for (const ws of workspaces) {
+  for (const ws of (workspaces.length ? workspaces : allWs)) {
     const statePath = path.join(ws.worktreeRoot, '_wt-state.json');
     const st = usage.readWorkstationState(statePath, opts);
     if (!st) continue;
@@ -207,15 +289,18 @@ function readMultiLatestEvent(opts = {}) {
 }
 
 /**
- * 聚合所有启用工作区的交付统计（_worker-stats.json），每条附带来源工作区
+ * 聚合启用工作区的交付统计（支持 workspaceId 精确过滤）
  */
 function readMultiWorkerStatsFull(opts = {}) {
-  const workspaces = listWorkspaces(opts);
+  const allWs = listWorkspaces(opts);
+  const workspaces = opts.workspaceId && opts.workspaceId !== 'all'
+    ? allWs.filter((w) => w.id === opts.workspaceId)
+    : allWs;
   const mergedLead = { name: '', done: 0, lastTask: '', items: [] };
   const mergedWorkers = {};
   let hasLead = false;
 
-  for (const ws of workspaces) {
+  for (const ws of (workspaces.length ? workspaces : allWs)) {
     const statsPath = path.join(ws.worktreeRoot, '_worker-stats.json');
     const full = usage.readWorkerStatsFull(statsPath, opts);
     if (!full) continue;
@@ -430,9 +515,13 @@ function addWorkspaceToConfig(folderPath, opts = {}) {
     || path.resolve(w.worktreeRoot).toLowerCase() === resolved.toLowerCase());
   if (exists) return { ok: true, workspace: exists, alreadyExists: true };
 
+  const hasExplicitConfig = Boolean(cfg.projectDir || cfg.worktreeRoot || (Array.isArray(cfg.workspaces) && cfg.workspaces.length));
   const list = Array.isArray(cfg.workspaces) && cfg.workspaces.length
     ? cfg.workspaces.filter((w) => w && typeof w === 'object' && w.enabled !== false)
-    : current.map((w) => ({
+    : (hasExplicitConfig
+        ? current.filter((w) => fs.existsSync(w.projectDir) || fs.existsSync(w.worktreeRoot))
+        : current.filter((w) => w.id !== 'default' || (process.env.WHALE_PROJECT_DIR && fs.existsSync(w.projectDir))))
+      .map((w) => ({
         id: w.id,
         name: w.name,
         color: w.color,
@@ -463,7 +552,9 @@ module.exports = {
   ensureStationInbox,
   listWorkspaces,
   addWorkspaceToConfig,
+  removeWorkspaceFromConfig,
   readStationSessions,
+  dismissStationSessions,
   readMultiWorkstationState,
   readMultiLatestEvent,
   readMultiWorkerStatsFull,
