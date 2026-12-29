@@ -368,7 +368,7 @@ function buildMenu() {
       label: '接入新会话（复制接入指令）',
       click: () => {
         try {
-          const text = hub.buildPhoneCardPrompt();
+          const text = hub.buildPhoneCardPrompt({ preset: settings.preset });
           clipboard.writeText(text);
           if (win && !win.isDestroyed()) {
             if (!win.isVisible()) win.show();
@@ -680,7 +680,7 @@ ipcMain.handle('board:get', async (_event, opts) => {
 
 ipcMain.handle('hub:phone-card', () => {
   try {
-    const text = hub.buildPhoneCardPrompt();
+    const text = hub.buildPhoneCardPrompt({ preset: settings.preset });
     clipboard.writeText(text);
     return { ok: true, text, inboxDir: hub.getInboxDir() };
   } catch (err) {

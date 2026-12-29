@@ -63,6 +63,8 @@ test('接入指令、接力卡与五维定制提示词生成完整', () => {
   try {
     const phone = hub.buildPhoneCardPrompt({ stationDir: dir, sessionId: 'demo-1' });
     assert.ok(phone.includes('新会话接入指令'));
+    assert.ok(phone.includes('按需动态装配'));
+    assert.ok(phone.includes('activeRoles'));
     assert.ok(phone.includes('demo-1.json'));
     assert.ok(fs.existsSync(path.join(dir, 'inbox')));
 

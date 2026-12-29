@@ -854,7 +854,10 @@
         foot.className = 'st-foot';
         const meta = document.createElement('span');
         meta.className = 'st-meta';
-        meta.textContent = [sess.agent, sess.ageText].filter(Boolean).join(' · ');
+        const modeText = sess.mode === 'team' && Array.isArray(sess.activeRoles) && sess.activeRoles.length
+          ? `按需装配：${sess.activeRoles.join('、')}`
+          : '轻量单兵';
+        meta.textContent = [sess.agent, modeText, sess.ageText].filter(Boolean).join(' · ');
         const acts = document.createElement('div');
         acts.className = 'st-acts';
         const relayBtn = document.createElement('button');

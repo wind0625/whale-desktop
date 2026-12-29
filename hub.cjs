@@ -125,6 +125,10 @@ function readStationSessions(opts = {}) {
         agent: clip(raw.agent || raw.tool || 'AI 会话', 24),
         title: clip(raw.title || raw.task || id, 60),
         state,
+        mode: raw.mode === 'team' ? 'team' : (Array.isArray(raw.activeRoles) && raw.activeRoles.length ? 'team' : 'light'),
+        activeRoles: Array.isArray(raw.activeRoles)
+          ? raw.activeRoles.map((r) => clip(r, 16)).filter(Boolean).slice(0, 8)
+          : [],
         summary: clip(raw.summary || raw.statusText || '', 160),
         nextAction: clip(raw.nextAction || '', 120),
         artifactPath: clip(raw.artifactPath || raw.cwd || '', 220),
@@ -308,18 +312,23 @@ function readHubSummary(opts = {}) {
 }
 
 /**
- * 一键生成发给任意小会话的「电话卡」话术（不依赖任何专用 CLI）
+ * 一键生成发给任意小会话的「轻量接入 + 按需动态装配」指令（不依赖任何专用 CLI）
  */
 function buildPhoneCardPrompt(opts = {}) {
   const inboxDir = ensureStationInbox(opts);
   const sessionId = clip(opts.sessionId || `s-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`, 32);
   const filePath = path.join(inboxDir, `${sessionId}.json`);
+  const personas = usage.readPersonas(undefined, { preset: opts.preset });
+  const rosterIndex = personas && Array.isArray(personas.workers) && personas.workers.length
+    ? personas.workers.map((w) => `${w.name}(${w.role || w.slot})`).join(' / ')
+    : '糯糯(需求·拆解) / 芙芙(用户·反馈) / 柔柔(方案·策划) / 月月(交互·体验) / 妙妙(AI·工作流) / 奈奈(复盘·质检)';
   return [
-    '【小鲸鱼桌面总台 · 新会话接入指令】',
-    '请把这个会话的进度接入我的桌面小鲸鱼总台。无需改变你的工作方式、无需加载复杂规则，只需在以下 3 个节点把一条简短 JSON 写入本机文件即可：',
+    '【小鲸鱼桌面总台 · 新会话接入指令（轻量优先 · 按需加载团队）】',
+    '你已接入我的桌面小鲸鱼总台，请遵循两条轻量原则：',
+    '1. 按需动态装配（省上下文、省额度）：先判断任务轻重——普通小任务直接单兵闭环（mode="light"），不要加载无关小助理设定；只有复杂任务才按需挑 1~2 位必要角色加载（mode="team"，并把调用到的角色写进 activeRoles）。',
+    `   可选角色目录（仅目录，按需再读详细设定）：${rosterIndex}`,
+    '2. 极简报平安：只在 ① 开始干活（running）② 卡住或等你拍板（waiting/blocked）③ 干完收工（done）三个节点，把简短 JSON 写入本机文件：',
     `- 上报文件：${filePath}`,
-    '- 触发时机：① 开始干活时（state="running"）② 卡住或需要我拍板时（state="waiting" 或 "blocked"）③ 干完收工时（state="done"）',
-    '- JSON 格式（全部用简短人话，不要贴代码日志）：',
     '```json',
     JSON.stringify({
       sessionId,
@@ -327,13 +336,15 @@ function buildPhoneCardPrompt(opts = {}) {
       agent: '你的名字或工具名',
       title: '当前这件事的简短标题',
       state: 'running | waiting | blocked | done',
-      summary: '一句话说明当前结论/进展/卡点',
+      mode: 'light | team',
+      activeRoles: [],
+      summary: '一句话说明当前结论/进展/卡点（人话，不贴日志）',
       nextAction: '需要我拍板或下一步做什么',
       artifactPath: '主要产出文件路径或工作目录',
       updatedAt: 'ISO时间戳',
     }, null, 2),
     '```',
-    '收到后回复我一句“已接入桌面总台”，然后继续正常处理接下来的任务即可。',
+    '收到后回复一句“已轻量接入桌面总台”，然后按任务轻重直接开工即可。',
   ].join('\n');
 }
 
