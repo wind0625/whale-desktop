@@ -556,7 +556,20 @@ function readLatestEvent(eventsPath, opts = {}) {
   try {
     const text = stripBom(fs.readFileSync(file, 'utf8'));
     const raw = JSON.parse(text);
-    const ev = raw && typeof raw === 'object' ? (raw.latest || raw) : null;
+    let ev = null;
+    if (Array.isArray(raw)) {
+      const valid = raw.filter((x) => x && typeof x === 'object' && x.id);
+      if (valid.length) {
+        valid.sort((a, b) => (Number(Date.parse(a.at) || a.at || 0) - Number(Date.parse(b.at) || b.at || 0)));
+        ev = valid[valid.length - 1];
+      }
+    } else if (raw && typeof raw === 'object') {
+      if (raw.latest && typeof raw.latest === 'object') ev = raw.latest;
+      else if (Array.isArray(raw.events) && raw.events.length) {
+        const valid = raw.events.filter((x) => x && typeof x === 'object' && x.id);
+        if (valid.length) ev = valid[valid.length - 1];
+      } else ev = raw;
+    }
     if (!ev || typeof ev !== 'object' || !ev.id) return null;
     return {
       id: String(ev.id),

@@ -541,11 +541,15 @@ async function refreshAndPush() {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
     const hubSummary = hub.readHubSummary({ preset: settings.preset });
+    const workstation = hub.readMultiWorkstationState();
+    const latestEvent = hub.readMultiLatestEvent();
     const localCfg = usage.readLocalConfig();
     const personas = usage.readPersonas(undefined, { preset: settings.preset });
     const payload = snap
       ? {
           ...snap,
+          workstation,
+          latestEvent,
           riskAlerts: hubSummary.riskAlerts,
           stationSessions: hubSummary.stationSessions,
           workspaces: hubSummary.workspaces,
@@ -595,11 +599,15 @@ ipcMain.handle('usage:get', async () => {
   try {
     const snap = await usage.getSnapshot({ preset: settings.preset });
     const hubSummary = hub.readHubSummary({ preset: settings.preset });
+    const workstation = hub.readMultiWorkstationState();
+    const latestEvent = hub.readMultiLatestEvent();
     const localCfg = usage.readLocalConfig();
     const personas = usage.readPersonas(undefined, { preset: settings.preset });
     return snap
       ? {
           ...snap,
+          workstation,
+          latestEvent,
           riskAlerts: hubSummary.riskAlerts,
           stationSessions: hubSummary.stationSessions,
           workspaces: hubSummary.workspaces,
@@ -617,8 +625,8 @@ ipcMain.handle('workstation:get', () => {
   try {
     const hubSummary = hub.readHubSummary({ preset: settings.preset });
     return {
-      workstation: usage.readWorkstationState(),
-      latestEvent: usage.readLatestEvent(),
+      workstation: hub.readMultiWorkstationState(),
+      latestEvent: hub.readMultiLatestEvent(),
       riskAlerts: hubSummary.riskAlerts,
       stationSessions: hubSummary.stationSessions,
       workspaces: hubSummary.workspaces,
@@ -637,17 +645,21 @@ ipcMain.handle('board:get', async (_event, opts) => {
       usage.readDailyBrief(undefined, { force }),
     ]);
     const hubSummary = hub.readHubSummary({ preset: settings.preset, force });
+    const workstation = hub.readMultiWorkstationState();
+    const latestEvent = hub.readMultiLatestEvent();
     const localCfg = usage.readLocalConfig();
     const workbench = {
       decisions: hubSummary.decisions,
       tasks: hubSummary.tasks,
     };
-    const fullStats = usage.readWorkerStatsFull();
+    const fullStats = hub.readMultiWorkerStatsFull();
     const personas = usage.readPersonas(undefined, { preset: settings.preset });
     const releaseManifest = usage.readReleaseManifest();
     const runtimeConfig = usage.getRuntimeConfig();
     return {
       ...snap,
+      workstation,
+      latestEvent,
       riskAlerts: hubSummary.riskAlerts,
       workspaces: hubSummary.workspaces,
       stationSessions: hubSummary.stationSessions,

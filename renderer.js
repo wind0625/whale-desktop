@@ -407,6 +407,7 @@
   let customizePromptCache = '';
   let stationBootstrapped = false;
   const stationPrevState = new Map();
+  let lastBoardLiveSig = '';
 
   function applyMascot(src) {
     if (!els.whaleImg) return;
@@ -2416,6 +2417,18 @@
       if (!handledByEvent) {
         const handledStation = handleStationSessions(res.stationSessions);
         if (!handledStation && res.riskAlerts) handleRiskAlerts(res.riskAlerts);
+      }
+      if (boardOpen) {
+        const sig = JSON.stringify({
+          occ: (ws.occupied || []).map((o) => `${o.slot}:${o.task}:${o.workspaceId || ''}`),
+          st: (res.stationSessions || []).map((s) => `${s.id}:${s.state}:${s.updatedAt}`),
+          rk: (res.riskAlerts || []).map((r) => r.id),
+          ev: res.latestEvent ? res.latestEvent.id : '',
+        });
+        if (sig !== lastBoardLiveSig) {
+          lastBoardLiveSig = sig;
+          refreshBoard(false);
+        }
       }
     } catch {}
   }

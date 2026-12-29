@@ -91,3 +91,58 @@ test('接入指令、接力卡与五维定制提示词生成完整', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('多工作区聚合: 工位状态、最新事件与交付统计跨工作区全量汇总', () => {
+  const dir = makeTmpDir();
+  try {
+    const wsA = path.join(dir, 'wsA');
+    const wsB = path.join(dir, 'wsB');
+    fs.mkdirSync(path.join(wsA, 'lead'), { recursive: true });
+    fs.mkdirSync(path.join(wsB, 'lead'), { recursive: true });
+
+    fs.writeFileSync(path.join(wsA, '_wt-state.json'), JSON.stringify({
+      slotCount: 6,
+      slots: { 'slot-1': { state: 'claimed', task: 'A项目需求拆解' } },
+    }));
+    fs.writeFileSync(path.join(wsB, '_wt-state.json'), JSON.stringify({
+      slotCount: 6,
+      slots: { 'slot-2': { state: 'claimed', task: 'B项目反馈快响' } },
+    }));
+    fs.writeFileSync(path.join(wsA, '_whale-events.json'), JSON.stringify([
+      { id: 'e1', slot: 'slot-1', type: 'done', title: 'A完成', at: 1000 },
+    ]));
+    fs.writeFileSync(path.join(wsB, '_whale-events.json'), JSON.stringify([
+      { id: 'e2', slot: 'slot-2', type: 'start', title: 'B开工', at: 2000 },
+    ]));
+    fs.writeFileSync(path.join(wsA, '_worker-stats.json'), JSON.stringify({
+      lead: { name: '鲸鲸', done: 1, items: [{ day: '2026-12-29', text: 'A交付' }] },
+      workers: { 'slot-1': { done: 2, items: [{ day: '2026-12-29', text: 'A1' }] } },
+    }));
+    fs.writeFileSync(path.join(wsB, '_worker-stats.json'), JSON.stringify({
+      lead: { name: '鲸鲸', done: 2, items: [{ day: '2026-12-29', text: 'B交付' }] },
+      workers: { 'slot-1': { done: 3, items: [{ day: '2026-12-29', text: 'B1' }] } },
+    }));
+
+    const localConfig = {
+      workspaces: [
+        { id: 'a', name: 'A项目', worktreeRoot: wsA, projectDir: path.join(wsA, 'lead') },
+        { id: 'b', name: 'B项目', worktreeRoot: wsB, projectDir: path.join(wsB, 'lead') },
+      ],
+    };
+
+    const st = hub.readMultiWorkstationState({ localConfig });
+    assert.equal(st.activeCount, 2);
+    assert.equal(st.occupied[0].workspaceName, 'A项目');
+    assert.equal(st.occupied[1].workspaceName, 'B项目');
+
+    const evt = hub.readMultiLatestEvent({ localConfig });
+    assert.equal(evt.title, 'B开工');
+    assert.equal(evt.workspaceName, 'B项目');
+
+    const stats = hub.readMultiWorkerStatsFull({ localConfig });
+    assert.equal(stats.lead.done, 3);
+    assert.equal(stats.workers['slot-1'].done, 5);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -146,6 +146,105 @@ function readStationSessions(opts = {}) {
 }
 
 /**
+ * 聚合所有启用工作区的工位忙闲状态（_wt-state.json）
+ */
+function readMultiWorkstationState(opts = {}) {
+  const workspaces = listWorkspaces(opts);
+  const occupied = [];
+  let maxSlots = 6;
+  let anyOk = false;
+  for (const ws of workspaces) {
+    const statePath = path.join(ws.worktreeRoot, '_wt-state.json');
+    const st = usage.readWorkstationState(statePath, opts);
+    if (!st) continue;
+    if (st.ok) anyOk = true;
+    if (st.slotCount > maxSlots) maxSlots = st.slotCount;
+    for (const occ of Array.isArray(st.occupied) ? st.occupied : []) {
+      occupied.push({
+        ...occ,
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        workspaceColor: ws.color,
+      });
+    }
+  }
+  const activeCount = occupied.length;
+  return {
+    ok: anyOk,
+    slotCount: maxSlots,
+    activeCount,
+    idleCount: Math.max(0, maxSlots - activeCount),
+    occupied,
+  };
+}
+
+/**
+ * 聚合所有启用工作区的最新工作流冒泡事件（_whale-events.json），按时间取最新一条并附带项目名
+ */
+function readMultiLatestEvent(opts = {}) {
+  const workspaces = listWorkspaces(opts);
+  let latest = null;
+  for (const ws of workspaces) {
+    const eventsPath = path.join(ws.worktreeRoot, '_whale-events.json');
+    const evt = usage.readLatestEvent(eventsPath, opts);
+    if (!evt) continue;
+    const tagged = {
+      ...evt,
+      id: `${ws.id}:${evt.id}`,
+      workspaceId: ws.id,
+      workspaceName: ws.name,
+      workspaceColor: ws.color,
+    };
+    if (!latest || (Number(tagged.at) || 0) >= (Number(latest.at) || 0)) {
+      latest = tagged;
+    }
+  }
+  return latest;
+}
+
+/**
+ * 聚合所有启用工作区的交付统计（_worker-stats.json），每条附带来源工作区
+ */
+function readMultiWorkerStatsFull(opts = {}) {
+  const workspaces = listWorkspaces(opts);
+  const mergedLead = { name: '', done: 0, lastTask: '', items: [] };
+  const mergedWorkers = {};
+  let hasLead = false;
+
+  for (const ws of workspaces) {
+    const statsPath = path.join(ws.worktreeRoot, '_worker-stats.json');
+    const full = usage.readWorkerStatsFull(statsPath, opts);
+    if (!full) continue;
+    if (full.lead && typeof full.lead === 'object') {
+      hasLead = true;
+      if (!mergedLead.name && full.lead.name) mergedLead.name = full.lead.name;
+      mergedLead.done += Number(full.lead.done || 0);
+      if (full.lead.lastTask) mergedLead.lastTask = full.lead.lastTask;
+      for (const it of Array.isArray(full.lead.items) ? full.lead.items : []) {
+        const obj = typeof it === 'string' ? { text: it } : { ...it };
+        mergedLead.items.push({ ...obj, workspaceId: ws.id, workspaceName: ws.name });
+      }
+    }
+    const wk = full.workers && typeof full.workers === 'object' ? full.workers : {};
+    for (const [slot, entry] of Object.entries(wk)) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (!mergedWorkers[slot]) mergedWorkers[slot] = { done: 0, lastTask: '', items: [] };
+      mergedWorkers[slot].done += Number(entry.done || 0);
+      if (entry.lastTask) mergedWorkers[slot].lastTask = entry.lastTask;
+      for (const it of Array.isArray(entry.items) ? entry.items : []) {
+        const obj = typeof it === 'string' ? { text: it } : { ...it };
+        mergedWorkers[slot].items.push({ ...obj, workspaceId: ws.id, workspaceName: ws.name });
+      }
+    }
+  }
+
+  return {
+    lead: hasLead ? mergedLead : null,
+    workers: mergedWorkers,
+  };
+}
+
+/**
  * 汇总多工作区（待拍板、任务卡、风控提醒）+ 通讯站小会话
  */
 function readHubSummary(opts = {}) {
@@ -354,6 +453,9 @@ module.exports = {
   listWorkspaces,
   addWorkspaceToConfig,
   readStationSessions,
+  readMultiWorkstationState,
+  readMultiLatestEvent,
+  readMultiWorkerStatsFull,
   readHubSummary,
   buildPhoneCardPrompt,
   buildRelayCardPrompt,
