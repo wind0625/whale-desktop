@@ -36,6 +36,8 @@
 
 ## 配套文档与技能分发
 
+- **多会话高效协作与避坑守则**：见 [docs/multi-agent-playbook.md](docs/multi-agent-playbook.md)（轻量按需装配、大活先验前提、接力带已排除死路、并行边界锁定与工具目录复用）。
+- **更新记录**：见 [CHANGELOG.md](CHANGELOG.md)。
 - **自由定制指南**：见 [docs/customization-guide.md](docs/customization-guide.md)（右键即可一键打开本机配置与预设目录，支持自定义助理人数、风控阈值与快捷口令模板）。
 - **面向人的 AI 回执规范**：见 [docs/human-receipt-protocol.md](docs/human-receipt-protocol.md)（可直接复制给任意 Agent，让汇报按“结论先行 + 影响 + 30 秒决策包”输出）。
 - **高质量 Q 版工作动图技能**：随仓内置 [skills/chibi-working-gif/SKILL.md](skills/chibi-working-gif/SKILL.md)（含提示词模板与透明去白边合成脚本）。

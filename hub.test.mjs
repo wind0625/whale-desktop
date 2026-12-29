@@ -61,10 +61,17 @@ test('readStationSessions: 按 blocked > waiting > running > done 排序并过�
 test('接入指令、接力卡与五维定制提示词生成完整', () => {
   const dir = makeTmpDir();
   try {
-    const phone = hub.buildPhoneCardPrompt({ stationDir: dir, sessionId: 'demo-1' });
+    fs.mkdirSync(path.join(dir, '.agents', 'skills', 'demo-skill'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'tools'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'tools', 'sync-oa.ps1'), '# demo', 'utf8');
+
+    const phone = hub.buildPhoneCardPrompt({ stationDir: dir, sessionId: 'demo-1', projectDir: dir, workspaceName: '演示项目' });
     assert.ok(phone.includes('新会话接入指令'));
     assert.ok(phone.includes('按需动态装配'));
-    assert.ok(phone.includes('activeRoles'));
+    assert.ok(phone.includes('ruledOut'));
+    assert.ok(phone.includes('assumptions'));
+    assert.ok(phone.includes('demo-skill'));
+    assert.ok(phone.includes('sync-oa.ps1'));
     assert.ok(phone.includes('demo-1.json'));
     assert.ok(fs.existsSync(path.join(dir, 'inbox')));
 
@@ -78,10 +85,15 @@ test('接入指令、接力卡与五维定制提示词生成完整', () => {
       agent: 'Claude',
       title: '重构菜单',
       summary: '已完成菜单拆分',
+      ruledOut: '方案A会阻塞主线程，已放弃',
+      assumptions: '假设用户已安装 Node 20+',
       artifactPath: 'D:/demo/out.md',
       nextAction: '请补齐视觉走查',
     });
     assert.ok(relay.includes('接力卡'));
+    assert.ok(relay.includes('已排除的死路'));
+    assert.ok(relay.includes('方案A会阻塞主线程'));
+    assert.ok(relay.includes('尚未核验的前提假设'));
     assert.ok(relay.includes('重构菜单'));
     assert.ok(relay.includes('D:/demo/out.md'));
 

@@ -147,6 +147,8 @@ function readStationSessions(opts = {}) {
           ? raw.activeRoles.map((r) => clip(r, 16)).filter(Boolean).slice(0, 8)
           : [],
         summary: clip(raw.summary || raw.statusText || '', 160),
+        ruledOut: clip(raw.ruledOut || '', 160),
+        assumptions: clip(raw.assumptions || '', 140),
         nextAction: clip(raw.nextAction || '', 120),
         artifactPath: clip(raw.artifactPath || raw.cwd || '', 220),
         updatedAt: new Date(updatedMs).toISOString(),
@@ -397,7 +399,33 @@ function readHubSummary(opts = {}) {
 }
 
 /**
- * 一键生成发给任意小会话的「轻量接入 + 按需动态装配」指令（不依赖任何专用 CLI）
+ * 极轻扫描当前工作区已沉淀的 Skill 与工具脚本名称（仅一行目录，防重复造轮子，极省 Token）
+ */
+function scanWorkspaceToolsIndex(projectDir) {
+  const skills = [];
+  const scripts = [];
+  try {
+    if (!projectDir || !fs.existsSync(projectDir)) return { skills, scripts };
+    const skillsDir = path.join(projectDir, '.agents', 'skills');
+    if (fs.existsSync(skillsDir)) {
+      for (const ent of fs.readdirSync(skillsDir, { withFileTypes: true }).slice(0, 20)) {
+        if (ent.isDirectory()) skills.push(ent.name);
+      }
+    }
+    const toolsDir = path.join(projectDir, 'tools');
+    if (fs.existsSync(toolsDir)) {
+      for (const ent of fs.readdirSync(toolsDir, { withFileTypes: true }).slice(0, 20)) {
+        if (ent.isFile() && /\.(mjs|cjs|js|ps1|py|sh|cmd|bat)$/i.test(ent.name) && !/\.test\./i.test(ent.name)) {
+          scripts.push(ent.name);
+        }
+      }
+    }
+  } catch {}
+  return { skills: skills.slice(0, 12), scripts: scripts.slice(0, 10) };
+}
+
+/**
+ * 一键生成发给任意小会话的「轻量接入 + 按需动态装配 + 五条高效协作护栏」指令
  */
 function buildPhoneCardPrompt(opts = {}) {
   const inboxDir = ensureStationInbox(opts);
@@ -407,25 +435,41 @@ function buildPhoneCardPrompt(opts = {}) {
   const rosterIndex = personas && Array.isArray(personas.workers) && personas.workers.length
     ? personas.workers.map((w) => `${w.name}(${w.role || w.slot})`).join(' / ')
     : '糯糯(需求·拆解) / 芙芙(用户·反馈) / 柔柔(方案·策划) / 月月(交互·体验) / 妙妙(AI·工作流) / 奈奈(复盘·质检)';
+
+  const workspaces = listWorkspaces(opts);
+  const targetWs = (opts.workspaceId && opts.workspaceId !== 'all' ? workspaces.find((w) => w.id === opts.workspaceId) : null) || workspaces[0];
+  const projectDir = opts.projectDir || (targetWs && targetWs.projectDir) || '';
+  const wsName = clip(opts.workspaceName || (targetWs && targetWs.name) || '当前项目简称', 24);
+  const { skills, scripts } = scanWorkspaceToolsIndex(projectDir);
+  const toolLines = [];
+  if (skills.length) toolLines.push(`   现有技能(.agents/skills)：${skills.join(' / ')}`);
+  if (scripts.length) toolLines.push(`   现有脚本(tools/)：${scripts.join(' / ')}`);
+
   return [
-    '【小鲸鱼桌面总台 · 新会话接入指令（轻量优先 · 按需加载团队）】',
-    '你已接入我的桌面小鲸鱼总台，请遵循两条轻量原则：',
-    '1. 按需动态装配（省上下文、省额度）：先判断任务轻重——普通小任务直接单兵闭环（mode="light"），不要加载无关小助理设定；只有复杂任务才按需挑 1~2 位必要角色加载（mode="team"，并把调用到的角色写进 activeRoles）。',
-    `   可选角色目录（仅目录，按需再读详细设定）：${rosterIndex}`,
-    '2. 极简报平安：只在 ① 开始干活（running）② 卡住或等你拍板（waiting/blocked）③ 干完收工（done）三个节点，把简短 JSON 写入本机文件：',
+    '【小鲸鱼桌面总台 · 新会话接入指令（轻量优先 · 按需装配）】',
+    '你已接入我的桌面小鲸鱼总台，请遵循 5 条极轻高效协作原则：',
+    '1. 按需动态装配：普通小任务直接单兵闭环（mode="light"），不加载无关助理；只有复杂任务才按需挑 1~2 位必要角色加载（mode="team"，填入 activeRoles）。',
+    `   角色目录（按需再读详情）：${rosterIndex}`,
+    '2. 大活先验前提：开工前若有未证实的关键假设，先用最低成本验证真假或标为 waiting 找我确认，禁止顺着猜测闷头白干。',
+    '3. 只传文件指针 + 锁清边界：长文档/日志一律落盘只传 artifactPath 指针，不把全文塞进对话；并行干活时只改本任务边界内文件，高风险改动必须等我明确拍板。',
+    '4. 先查现成工具再动手：若目录已有现成脚本/技能优先复用，别重复造轮子；新写脚本若复用 ≥2 次，收尾提醒归档入库。',
+    ...toolLines,
+    '5. 极简报平安 + 留排除法快照：仅在 ① 开始干活(running) ② 卡住/前提待确认(waiting/blocked) ③ 收工或上下文近 70% 需交棒(done) 时，写入本机文件（务必写清 ruledOut 已排除死路，防后续会话重复踩坑）：',
     `- 上报文件：${filePath}`,
     '```json',
     JSON.stringify({
       sessionId,
-      workspace: '当前项目简称',
+      workspace: wsName,
       agent: '你的名字或工具名',
       title: '当前这件事的简短标题',
       state: 'running | waiting | blocked | done',
       mode: 'light | team',
       activeRoles: [],
       summary: '一句话说明当前结论/进展/卡点（人话，不贴日志）',
+      ruledOut: '已试过不通的方案或已确认无需重查的范围（没有可留空）',
+      assumptions: '尚未证实、需要核验的关键前提（没有可留空）',
       nextAction: '需要我拍板或下一步做什么',
-      artifactPath: '主要产出文件路径或工作目录',
+      artifactPath: '主要产出文件路径或工作目录指针',
       updatedAt: 'ISO时间戳',
     }, null, 2),
     '```',
@@ -434,24 +478,28 @@ function buildPhoneCardPrompt(opts = {}) {
 }
 
 /**
- * 一键生成「接力卡」，把 A 会话的成果平滑交给 B 会话接着干
+ * 一键生成「接力卡」，把 A 会话的结论、已排除死路与文件指针平滑交给 B 会话接着干
  */
 function buildRelayCardPrompt(session = {}) {
   const title = clip(session.title || '未命名任务', 60);
   const ws = clip(session.workspace || '当前工作区', 24);
   const agent = clip(session.agent || '上一个会话', 24);
   const summary = clip(session.summary || '（无摘要）', 180);
+  const ruledOut = clip(session.ruledOut || '', 180);
+  const assumptions = clip(session.assumptions || '', 140);
   const next = clip(session.nextAction || '请基于以上结果继续推进下一步', 120);
   const artifact = clip(session.artifactPath || '', 220);
   const lines = [
-    `【小鲸鱼通讯站 · 会话接力卡】`,
+    '【小鲸鱼桌面总台 · 会话接力卡】',
     `- 来源项目：${ws}（由 ${agent} 交棒）`,
     `- 任务主题：${title}`,
     `- 上一步结论：${summary}`,
   ];
-  if (artifact) lines.push(`- 相关产出/目录：${artifact}`);
-  lines.push(`- 接力目标：${next}`);
-  lines.push('请先快速确认以上背景，然后直接接着往下推进。');
+  if (ruledOut) lines.push(`- 已排除的死路 / 勿重复尝试：${ruledOut}`);
+  if (assumptions) lines.push(`- 尚未核验的前提假设（动手前请先确认）：${assumptions}`);
+  if (artifact) lines.push(`- 产出/目录指针（按需读取，无需贴全文）：${artifact}`);
+  lines.push(`- 接力目标与边界：${next}`);
+  lines.push('请先跳过已排除的死路，若有未核验前提先低成本确认，再直接接着往下推进。');
   return lines.join('\n');
 }
 
@@ -559,6 +607,7 @@ module.exports = {
   readMultiLatestEvent,
   readMultiWorkerStatsFull,
   readHubSummary,
+  scanWorkspaceToolsIndex,
   buildPhoneCardPrompt,
   buildRelayCardPrompt,
   buildCustomizePrompt,

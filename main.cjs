@@ -735,9 +735,10 @@ ipcMain.handle('board:get', async (_event, opts) => {
   }
 });
 
-ipcMain.handle('hub:phone-card', () => {
+ipcMain.handle('hub:phone-card', (_event, opts) => {
   try {
-    const text = hub.buildPhoneCardPrompt({ preset: settings.preset });
+    const workspaceId = opts && typeof opts.workspaceId === 'string' ? opts.workspaceId : 'all';
+    const text = hub.buildPhoneCardPrompt({ preset: settings.preset, workspaceId });
     clipboard.writeText(text);
     return { ok: true, text, inboxDir: hub.getInboxDir() };
   } catch (err) {
@@ -795,7 +796,12 @@ ipcMain.handle('hub:workspace-menu', (_event, wsInfo) => {
       label: `复制「${target.name}」新会话接入指令`,
       click: () => {
         try {
-          const text = hub.buildPhoneCardPrompt({ preset: settings.preset }).replace('当前项目简称', target.name);
+          const text = hub.buildPhoneCardPrompt({
+            preset: settings.preset,
+            workspaceId: target.id,
+            workspaceName: target.name,
+            projectDir: target.projectDir,
+          });
           clipboard.writeText(text);
         } catch {}
       },

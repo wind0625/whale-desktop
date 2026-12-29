@@ -890,6 +890,18 @@
           sum.textContent = sess.summary;
           card.appendChild(sum);
         }
+        if (sess.assumptions) {
+          const asEl = document.createElement('div');
+          asEl.className = 'st-sum';
+          asEl.textContent = '⚠ 待核验前提：' + sess.assumptions;
+          card.appendChild(asEl);
+        }
+        if (sess.ruledOut) {
+          const roEl = document.createElement('div');
+          roEl.className = 'st-meta';
+          roEl.textContent = '已排除死路：' + sess.ruledOut;
+          card.appendChild(roEl);
+        }
         const foot = document.createElement('div');
         foot.className = 'st-foot';
         const meta = document.createElement('span');
@@ -2866,7 +2878,7 @@
   if (els.btnPhoneCard) {
     els.btnPhoneCard.addEventListener('click', async () => {
       if (!api || typeof api.getPhoneCard !== 'function') return;
-      const res = await api.getPhoneCard();
+      const res = await api.getPhoneCard({ workspaceId: activeWorkspaceId });
       if (res && res.ok) {
         playSfx(els.sfxOrb, 0.5);
         const orig = els.btnPhoneCard.textContent;
